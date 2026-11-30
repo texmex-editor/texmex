@@ -386,7 +386,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
           <Separator />
 
           <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr] pb-1">
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="relative w-full sm:max-w-sm">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -418,7 +418,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
                   setActiveTab(value as TemplateTab)
                 }
               >
-                <TabsList className="grid h-auto w-full grid-cols-2 gap-1">
+                <TabsList className="grid w-full grid-cols-2 items-stretch gap-1 group-data-horizontal/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-auto [&>[data-slot=tabs-trigger]]:min-h-8 [&>[data-slot=tabs-trigger]]:whitespace-normal">
                   <TabsTrigger value="system">Base Templates</TabsTrigger>
                   <TabsTrigger value="mine">My Templates</TabsTrigger>
                   <TabsTrigger value="workspace">Workspace Templates</TabsTrigger>
@@ -553,7 +553,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
               </Tabs>
             </div>
 
-            <Card className="h-fit border-border/70">
+            <Card className="h-fit min-w-0 border-border/70">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm">Template preview</CardTitle>
               </CardHeader>
