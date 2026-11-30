@@ -1,4 +1,5 @@
 import { FormulaEditDialog } from '@/components/FormulaEditDialog';
+import { toWorkspacePath } from '@/lib/workspaces';
 import { PasteImageDialog } from '@/components/PasteImageDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -129,6 +130,9 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
     handlePasteImageDialogSubmit,
   } = useEditorCoordinator({ user });
 
+  const workspaceId = documentQuery.data?.workspaceId;
+  const canManageDocument = isOwner || Boolean(workspaceId && !isViewer);
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <Toolbar
@@ -139,6 +143,7 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
         user={user}
         role={effectiveRole}
         canManageCollaborators={isOwner}
+        workspaceHref={workspaceId ? toWorkspacePath(workspaceId, documentQuery.data?.workspaceFolderId) : undefined}
         onLogout={onLogout}
         onUserUpdated={onUserUpdated}
         centerSlot={
@@ -147,7 +152,7 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
               docId={docId}
               hasApiDocumentId={hasApiDocumentId}
               title={documentTitle}
-              canRename={isOwner}
+              canRename={canManageDocument}
               canSaveTemplate={!isAnonymousSession && !isViewer}
               onRename={(next) => handleRenameDocument(next)}
               isRenamePending={renameDocumentMutation.isPending}
@@ -188,7 +193,7 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
                 onOpenMainFile={() => setActiveEditorTabKey('main')}
                 onApplyVersion={isViewer ? undefined : handleApplyVersion}
                 canRestoreVersion={!isViewer}
-                onSetEntrypoint={isOwner ? handleSetEntrypoint : undefined}
+                onSetEntrypoint={canManageDocument ? handleSetEntrypoint : undefined}
                 isCollapsed={isSnippetSidebarCollapsed}
                 onToggleCollapse={handleSnippetSidebarToggle}
                 editorSetup={editorSetup}

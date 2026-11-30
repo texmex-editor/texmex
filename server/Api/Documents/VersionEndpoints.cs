@@ -24,9 +24,8 @@ public static class VersionEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            var isOwner = document.OwnerId == user.Id;
-            var isEditor = document.Collaborators.Any(c => c.UserId == user.Id && c.Role == "editor");
-            if (!isOwner && !isEditor)
+            var (role, _) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not ("owner" or "editor"))
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var version = await documentService.CreateVersionAsync(documentId, user.Id, request.Label, request.Message);
@@ -133,9 +132,8 @@ public static class VersionEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            var isOwner = document.OwnerId == user.Id;
-            var isEditor = document.Collaborators.Any(c => c.UserId == user.Id && c.Role == "editor");
-            if (!isOwner && !isEditor)
+            var (role, _) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not ("owner" or "editor"))
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var version = await documentService.GetVersionByIdAsync(versionId);
@@ -264,7 +262,7 @@ public static class VersionEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var version = await documentService.GetVersionByIdAsync(versionId);

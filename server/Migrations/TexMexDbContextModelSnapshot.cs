@@ -113,6 +113,14 @@ namespace TexMex.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<Guid?>("WorkspaceFolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_folder_id");
+
+                    b.Property<Guid?>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
                     b.Property<byte[]>("YjsState")
                         .HasColumnType("bytea")
                         .HasColumnName("yjs_state");
@@ -122,7 +130,12 @@ namespace TexMex.Migrations
                     b.HasIndex("OwnerId")
                         .HasDatabaseName("idx_documents_owner_id");
 
-                    b.ToTable("documents", (string)null);
+                    b.HasIndex("WorkspaceId", "WorkspaceFolderId");
+
+                    b.ToTable("documents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_documents_workspace_folder", "workspace_folder_id IS NULL OR workspace_id IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("TexMex.Data.Schemas.DocumentAccessLink", b =>
@@ -591,6 +604,80 @@ namespace TexMex.Migrations
                     b.ToTable("user_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("TexMex.Data.Schemas.Workspace", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.ToTable("workspaces", (string)null);
+                });
+
+            modelBuilder.Entity("TexMex.Data.Schemas.WorkspaceFolder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ParentId", "Name")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("WorkspaceId", "ParentId", "Name"), false);
+
+                    b.ToTable("workspace_folders", (string)null);
+                });
+
+            modelBuilder.Entity("TexMex.Data.Schemas.WorkspaceMember", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("WorkspaceId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("workspace_members", (string)null);
+                });
+
             modelBuilder.Entity("TexMex.Data.Schemas.AnonymousAccessGrant", b =>
                 {
                     b.HasOne("TexMex.Data.Schemas.DocumentAccessLink", "AccessLink")
@@ -617,7 +704,20 @@ namespace TexMex.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TexMex.Data.Schemas.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TexMex.Data.Schemas.WorkspaceFolder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "WorkspaceFolderId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Owner");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("TexMex.Data.Schemas.DocumentAccessLink", b =>
@@ -747,6 +847,49 @@ namespace TexMex.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TexMex.Data.Schemas.Workspace", b =>
+                {
+                    b.HasOne("TexMex.Data.Schemas.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("TexMex.Data.Schemas.WorkspaceFolder", b =>
+                {
+                    b.HasOne("TexMex.Data.Schemas.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TexMex.Data.Schemas.WorkspaceFolder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ParentId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("TexMex.Data.Schemas.WorkspaceMember", b =>
+                {
+                    b.HasOne("TexMex.Data.Schemas.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TexMex.Data.Schemas.Workspace", null)
+                        .WithMany("Members")
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TexMex.Data.Schemas.Document", b =>
                 {
                     b.Navigation("AccessLinks");
@@ -775,6 +918,11 @@ namespace TexMex.Migrations
                     b.Navigation("OwnedDocuments");
 
                     b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("TexMex.Data.Schemas.Workspace", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }

@@ -170,9 +170,8 @@ public static class TemplateEndpoints
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
             // Must be at least an editor on the source document to save it as a template
-            var isOwner = document.OwnerId == user.Id;
-            var isEditor = document.Collaborators.Any(c => c.UserId == user.Id && c.Role == "editor");
-            if (!isOwner && !isEditor)
+            var (role, _) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not ("owner" or "editor"))
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             if (!TexMex.Api.Models.TemplateCategories.IsAllowed(request.Category))

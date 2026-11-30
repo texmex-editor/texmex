@@ -113,6 +113,7 @@ public class Program
         app.MapAuthEndpoints();
         app.MapCompileEndpoints(latexCompilerUrl);
         app.MapDocumentEndpoints();
+        app.MapWorkspaceEndpoints();
         app.MapTemplateEndpoints();
         app.MapFileEndpoints();
         app.MapFolderEndpoints();

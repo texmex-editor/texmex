@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using TexMex.Api.Models;
 using TexMex.Data.Schemas;
 using YDotNet.Document;
 using YDotNet.Document.Options;
@@ -25,7 +26,7 @@ public class DocumentService(TexMexDbContext db)
     // see backend_todo.md ("Auto Y.Doc compaction") for the design we'd ship when this hurts.
     private const int StateAlarmThresholdBytes = 5 * 1024 * 1024;
 
-    public async Task<Document> CreateAsync(Guid ownerId, string? title)
+    public async Task<Document> CreateAsync(Guid ownerId, string? title, Workspace? workspace = null, Guid? workspaceFolderId = null)
     {
         // Generate IDs client-side so we can wire up FKs and seed the Y.Doc with the entrypoint
         // file_id before SaveChanges. EF's HasDefaultValueSql only fires when Id is Guid.Empty.
@@ -33,6 +34,8 @@ public class DocumentService(TexMexDbContext db)
         {
             Id = Guid.NewGuid(),
             OwnerId = ownerId,
+            Workspace = workspace,
+            WorkspaceFolderId = workspaceFolderId,
             Title = title?.Trim() is { Length: > 0 } t ? t : "Untitled",
             Entrypoint = "main.tex",
         };
@@ -66,7 +69,8 @@ public class DocumentService(TexMexDbContext db)
     // Creates a new document seeded from a template — initial Yjs state is built from the
     // template's content plus any collaborative template files, and binary template files are
     // copied as static DocumentFiles owned by the new user.
-    public async Task<Document> CreateFromTemplateAsync(Guid ownerId, string? title, Template template)
+    public async Task<Document> CreateFromTemplateAsync(Guid ownerId, string? title, Template template,
+        Workspace? workspace = null, Guid? workspaceFolderId = null)
     {
         // Generate IDs client-side so the entrypoint file_id is known when we seed the Y.Doc.
         // Carry over the source doc's original entrypoint filename — falls back to "main.tex"
@@ -78,6 +82,8 @@ public class DocumentService(TexMexDbContext db)
         {
             Id = Guid.NewGuid(),
             OwnerId = ownerId,
+            Workspace = workspace,
+            WorkspaceFolderId = workspaceFolderId,
             Title = title?.Trim() is { Length: > 0 } t ? t : "Untitled",
             Entrypoint = entrypointFilename,
         };
@@ -144,38 +150,48 @@ public class DocumentService(TexMexDbContext db)
         return document;
     }
 
-    // Includes Owner + Collaborators so endpoints can do access checks without extra queries
+    // Load both personal and workspace ownership for document-level access checks.
     public async Task<Document?> GetByIdAsync(Guid documentId)
     {
         return await db.Documents
             .Include(d => d.Owner)
+            .Include(d => d.Workspace).ThenInclude(w => w!.Owner)
             .Include(d => d.Collaborators)
             .FirstOrDefaultAsync(d => d.Id == documentId);
     }
 
-    // Merges owned docs + docs where user is a collaborator, sorted by most recently updated
-    public async Task<List<(Document Document, string Role)>> GetUserDocumentsAsync(Guid userId)
+    public async Task<(string? Role, bool IsWorkspaceMember)> GetRegisteredAccessAsync(Document document, Guid userId)
     {
-        var owned = await db.Documents
-            .Include(d => d.Owner)
-            .Where(d => d.OwnerId == userId)
-            .OrderByDescending(d => d.UpdatedAt)
-            .Select(d => new { Document = d, Role = "owner" })
-            .ToListAsync();
+        if (document.ManagingOwnerId == userId)
+            return ("owner", document.WorkspaceId is not null);
+        if (document.WorkspaceId is Guid workspaceId && await IsWorkspaceMemberAsync(workspaceId, userId))
+            return ("editor", true);
 
-        var collaborated = await db.DocumentCollaborators
-            .Include(dc => dc.Document)
-                .ThenInclude(d => d.Owner)
-            .Where(dc => dc.UserId == userId)
-            .OrderByDescending(dc => dc.Document.UpdatedAt)
-            .Select(dc => new { dc.Document, dc.Role })
-            .ToListAsync();
-
-        return owned.Concat(collaborated)
-            .OrderByDescending(x => x.Document.UpdatedAt)
-            .Select(x => (x.Document, x.Role))
-            .ToList();
+        return (document.Collaborators.FirstOrDefault(c => c.UserId == userId)?.Role, false);
     }
+
+    public Task<bool> IsWorkspaceMemberAsync(Guid workspaceId, Guid userId) =>
+        db.WorkspaceMembers.AnyAsync(m => m.WorkspaceId == workspaceId && m.UserId == userId);
+
+    public Task<List<DocumentListResponse>> GetUserDocumentsAsync(Guid userId) =>
+        db.Documents
+            .OrderByDescending(d => d.UpdatedAt)
+            .Select(d => new
+            {
+                d.Id,
+                d.Title,
+                d.UpdatedAt,
+                OwnerDisplayName = d.Workspace != null ? d.Workspace.Owner.DisplayName : d.Owner.DisplayName,
+                WorkspaceName = d.Workspace != null ? d.Workspace.Name : null,
+                IsOwner = d.Workspace != null ? d.Workspace.OwnerId == userId : d.OwnerId == userId,
+                IsWorkspaceMember = d.Workspace != null && d.Workspace.Members.Any(m => m.UserId == userId),
+                CollaboratorRole = d.Collaborators.Where(c => c.UserId == userId).Select(c => c.Role).FirstOrDefault(),
+            })
+            .Where(d => d.IsOwner || d.IsWorkspaceMember || d.CollaboratorRole != null)
+            .Select(d => new DocumentListResponse(d.Id, d.Title, d.OwnerDisplayName, d.UpdatedAt,
+                d.IsOwner ? "owner" : d.IsWorkspaceMember ? "editor" : d.CollaboratorRole!,
+                d.IsOwner || d.IsWorkspaceMember ? d.WorkspaceName : null))
+            .ToListAsync();
 
     public async Task UpdateAsync(Document document)
     {
@@ -285,6 +301,8 @@ public class DocumentService(TexMexDbContext db)
         return await db.DocumentAccessLinks
             .Include(l => l.Document)
                 .ThenInclude(d => d.Owner)
+            .Include(l => l.Document)
+                .ThenInclude(d => d.Workspace).ThenInclude(w => w!.Owner)
             .Include(l => l.Document)
                 .ThenInclude(d => d.Collaborators)
             .FirstOrDefaultAsync(l => l.Token == token);

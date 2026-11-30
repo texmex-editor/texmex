@@ -23,7 +23,7 @@ public static class AccessLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var link = await documentService.CreateAccessLinkAsync(
@@ -57,7 +57,7 @@ public static class AccessLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var links = await documentService.GetAccessLinksAsync(documentId, allowAnonymous: false);
@@ -91,7 +91,7 @@ public static class AccessLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var links = await documentService.GetAccessLinksAsync(documentId, allowAnonymous: false);
@@ -127,10 +127,11 @@ public static class AccessLinkEndpoints
 
             var document = link.Document;
 
-            // Owner clicking their own link — just return info, no use_count increment
-            if (document.OwnerId == user.Id)
+            // Workspace members and document owners already have editing access.
+            var (role, isWorkspaceMember) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role == "owner" || isWorkspaceMember)
             {
-                return Results.Ok(new JoinResponse(document.Id, document.Title, document.Owner.DisplayName, "owner"));
+                return Results.Ok(new JoinResponse(document.Id, document.Title, document.ManagingOwner.DisplayName, role!));
             }
 
             // Existing collaborator — no use_count increment
@@ -141,10 +142,10 @@ public static class AccessLinkEndpoints
                 if (link.Permission == "editor" && existing.Role == "viewer")
                 {
                     await documentService.UpdateCollaboratorRoleAsync(existing, "editor");
-                    return Results.Ok(new JoinResponse(document.Id, document.Title, document.Owner.DisplayName, "editor"));
+                    return Results.Ok(new JoinResponse(document.Id, document.Title, document.ManagingOwner.DisplayName, "editor"));
                 }
 
-                return Results.Ok(new JoinResponse(document.Id, document.Title, document.Owner.DisplayName, existing.Role));
+                return Results.Ok(new JoinResponse(document.Id, document.Title, document.ManagingOwner.DisplayName, existing.Role));
             }
 
             // New collaborator — atomic increment to prevent race conditions at the limit
@@ -157,7 +158,7 @@ public static class AccessLinkEndpoints
 
             await documentService.AddCollaboratorAsync(document.Id, user.Id, link.Permission);
 
-            return Results.Ok(new JoinResponse(document.Id, document.Title, document.Owner.DisplayName, link.Permission));
+            return Results.Ok(new JoinResponse(document.Id, document.Title, document.ManagingOwner.DisplayName, link.Permission));
         }).WithTags("Invite Links")
           .WithSummary("Joins a document via an invite link.")
           .Produces<JoinResponse>(StatusCodes.Status200OK)

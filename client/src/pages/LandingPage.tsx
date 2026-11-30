@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/item.tsx';
 import { toEditorPath } from '@/utils/documentRouting';
 import {
+  Building2,
   Clock3,
   FilePenLine,
   FilePlus,
@@ -47,7 +48,6 @@ import { Toolbar } from '../components/Toolbar';
 import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Button } from '@/components/ui/button';
 import {
-  getApiDocumentsByIdState,
   type AuthResponse,
   type DocumentListResponse,
   type VersionResponse,
@@ -60,7 +60,6 @@ import {
   getApiDocumentsByIdFilesOptions,
   getApiDocumentsOptions,
   getApiDocumentsQueryKey,
-  postApiDocumentsMutation,
 } from '../client/@tanstack/react-query.gen';
 import { navigateWithViewTransition } from '../lib/viewTransition';
 import LoginPage from './LoginPage';
@@ -103,27 +102,6 @@ const LandingPage: React.FC<LandingPageProps> = ({
     if (safeReturnTo) {
       navigate(safeReturnTo, { replace: true });
     }
-  };
-
-  const getErrorStatus = (error: unknown): number | null => {
-    if (!error || typeof error !== 'object') {
-      return null;
-    }
-
-    const candidate = error as {
-      status?: unknown;
-      response?: { status?: unknown };
-    };
-
-    if (typeof candidate.status === 'number') {
-      return candidate.status;
-    }
-
-    if (typeof candidate.response?.status === 'number') {
-      return candidate.response.status;
-    }
-
-    return null;
   };
 
   const formatUpdatedAt = (updatedAt?: string) => {
@@ -171,10 +149,6 @@ const LandingPage: React.FC<LandingPageProps> = ({
     ...getApiDocumentsOptions(),
     enabled: Boolean(user),
     refetchInterval: user ? 10000 : false,
-  });
-
-  const createDocumentMutation = useMutation({
-    ...postApiDocumentsMutation(),
   });
 
   const deleteDocumentMutation = useMutation({
@@ -307,7 +281,6 @@ const LandingPage: React.FC<LandingPageProps> = ({
   ]);
 
   const isDocumentsLoading = Boolean(user) && documentsQuery.isPending;
-  const isCreatingDocument = createDocumentMutation.isPending;
   const ownedDocumentsCount = sortedDocuments.filter(
     (document) => document.role === 'owner',
   ).length;
@@ -336,7 +309,8 @@ const LandingPage: React.FC<LandingPageProps> = ({
       return (
         title.includes(normalizedSearch) ||
         ownerName.includes(normalizedSearch) ||
-        role.includes(normalizedSearch)
+        role.includes(normalizedSearch) ||
+        Boolean(document.workspaceName?.toLowerCase().includes(normalizedSearch))
       );
     });
   }, [roleFilter, searchQuery, sortedDocuments]);
@@ -344,14 +318,11 @@ const LandingPage: React.FC<LandingPageProps> = ({
   const documentsLoadError = documentsQuery.isError
     ? 'Could not load your documents.'
     : null;
-  const createError = createDocumentMutation.isError
-    ? 'Could not create a new document.'
-    : null;
   const deleteError = deleteDocumentMutation.isError
     ? 'Could not delete the document.'
     : null;
   const error =
-    fallbackError ?? createError ?? deleteError ?? documentsLoadError;
+    fallbackError ?? deleteError ?? documentsLoadError;
 
   const handleOpenDocument = (document: DocumentListResponse) => {
     if (!document.id) {
@@ -359,88 +330,6 @@ const LandingPage: React.FC<LandingPageProps> = ({
     }
 
     navigateWithViewTransition(navigate, toEditorPath(document.id));
-  };
-
-  const waitForDocumentState = async (documentId: string) => {
-    const maxAttempts = 8;
-
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      try {
-        const { data } = await getApiDocumentsByIdState({
-          path: { id: documentId },
-          parseAs: 'arrayBuffer',
-          throwOnError: false,
-        });
-
-        if (data instanceof ArrayBuffer && data.byteLength > 0) {
-          return;
-        }
-      } catch {
-        // Retry a few times in case the template state is still initializing.
-      }
-
-      const waitMs = 120 + attempt * 120;
-      await new Promise<void>((resolve) => {
-        window.setTimeout(() => resolve(), waitMs);
-      });
-    }
-  };
-
-  const handleCreateDocument = async ({
-    title,
-    templateId,
-  }: {
-    title: string;
-    templateId: string | null;
-  }): Promise<boolean> => {
-    setFallbackError(null);
-
-    try {
-      const createdDocument = await createDocumentMutation.mutateAsync({
-        body: {
-          title: title.trim() || null,
-          templateId,
-        },
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: getApiDocumentsQueryKey(),
-      });
-
-      const documentId = createdDocument?.id;
-      if (!documentId) {
-        setFallbackError(
-          'Document was created, but no document id was returned.',
-        );
-        return false;
-      }
-
-      if (templateId) {
-        await waitForDocumentState(documentId);
-      }
-
-      navigateWithViewTransition(
-        navigate,
-        toEditorPath(documentId, createdDocument.entrypoint),
-      );
-
-      return true;
-    } catch (error) {
-      const status = getErrorStatus(error);
-      if (status === 404) {
-        const detail =
-          'Selected template is no longer available. Please choose another template.';
-        setFallbackError(detail);
-        toast.error(detail);
-        return false;
-      }
-
-      const detail =
-        getApiErrorMessage(error) ?? 'Could not create a new document.';
-      setFallbackError(detail);
-      toast.error(detail);
-      return false;
-    }
   };
 
   const handleDeleteDialogChange = (open: boolean) => {
@@ -671,7 +560,7 @@ Collaborative writing with live sync.
                     </CardHeader>
                     <CardContent className="flex min-h-0 flex-1 flex-col">
                       <div className="shrink-0">
-                        <div className="mt-4 flex items-end justify-between">
+                        <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                           <Field>
                             <FieldLabel htmlFor="create-document-button">
                               Create new document
@@ -681,19 +570,20 @@ Collaborative writing with live sync.
                                 id="create-document-button"
                                 type="button"
                                 onClick={() => setIsNewDocumentDialogOpen(true)}
-                                disabled={isCreatingDocument}
                               >
                                 <FilePlus />
                                 New document
                               </Button>
                             </ButtonGroup>
                           </Field>
-                          <Button variant="outline" asChild className="gap-2">
-                            <Link to="/getting-started">
-                              <Sparkles size={16} />
-                              Getting started
-                            </Link>
-                          </Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" asChild>
+                              <Link to="/workspaces"><Building2 /> Workspaces</Link>
+                            </Button>
+                            <Button variant="outline" asChild>
+                              <Link to="/getting-started"><Sparkles /> Getting started</Link>
+                            </Button>
+                          </div>
                         </div>
                         <div className="mt-4 rounded-md border border-border/70 bg-muted/20 p-3">
                           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -800,6 +690,7 @@ Collaborative writing with live sync.
                                         </Badge>
                                       </ItemTitle>
                                       <ItemDescription>
+                                        {document.workspaceName && <>{document.workspaceName}{' · '}</>}
                                         Owner:{' '}
                                         {document.ownerDisplayName?.trim() ||
                                           'Unknown'}
@@ -919,13 +810,9 @@ Collaborative writing with live sync.
         </DialogContent>
       </Dialog>
 
-      <NewDocumentDialog
-        open={isNewDocumentDialogOpen}
-        onOpenChange={setIsNewDocumentDialogOpen}
-        currentUserDisplayName={user?.displayName ?? null}
-        isCreating={isCreatingDocument}
-        onCreateDocument={handleCreateDocument}
-      />
+      {user && isNewDocumentDialogOpen && (
+        <NewDocumentDialog open onOpenChange={setIsNewDocumentDialogOpen} user={user} />
+      )}
     </div>
   );
 };

@@ -25,7 +25,7 @@ public static class AnonymousLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var link = await documentService.CreateAccessLinkAsync(documentId, user.Id, request.Permission, allowAnonymous: true);
@@ -55,7 +55,7 @@ public static class AnonymousLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var links = await documentService.GetAccessLinksAsync(documentId, allowAnonymous: true);
@@ -87,7 +87,7 @@ public static class AnonymousLinkEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var links = await documentService.GetAccessLinksAsync(documentId, allowAnonymous: true);
@@ -132,7 +132,7 @@ public static class AnonymousLinkEndpoints
                 if (existing is not null)
                 {
                     return Results.Ok(new AnonymousJoinResponse(
-                        document.Id, document.Title, document.Owner.DisplayName,
+                        document.Id, document.Title, document.ManagingOwner.DisplayName,
                         existing.AccessLink.Permission, existing.Id
                     ));
                 }
@@ -142,7 +142,7 @@ public static class AnonymousLinkEndpoints
                     var grant = await documentService.CreateAnonymousGrantAsync(link.Id, user.Id, user.DisplayName);
 
                     return Results.Ok(new AnonymousJoinResponse(
-                        document.Id, document.Title, document.Owner.DisplayName,
+                        document.Id, document.Title, document.ManagingOwner.DisplayName,
                         link.Permission, grant.Id
                     ));
                 }
@@ -154,7 +154,7 @@ public static class AnonymousLinkEndpoints
                         return Results.Problem(detail: "Failed to create grant", statusCode: 500);
 
                     return Results.Ok(new AnonymousJoinResponse(
-                        document.Id, document.Title, document.Owner.DisplayName,
+                        document.Id, document.Title, document.ManagingOwner.DisplayName,
                         raced.AccessLink.Permission, raced.Id
                     ));
                 }
@@ -166,7 +166,7 @@ public static class AnonymousLinkEndpoints
                 if (existingGrant is not null && existingGrant.AccessLinkId == link.Id)
                 {
                     return Results.Ok(new AnonymousJoinResponse(
-                        document.Id, document.Title, document.Owner.DisplayName,
+                        document.Id, document.Title, document.ManagingOwner.DisplayName,
                         existingGrant.AccessLink.Permission, existingGrant.Id
                     ));
                 }
@@ -181,7 +181,7 @@ public static class AnonymousLinkEndpoints
                 AuthHelper.SetAnonymousGrantCookie(context, grant.Id);
 
                 return Results.Ok(new AnonymousJoinResponse(
-                    document.Id, document.Title, document.Owner.DisplayName,
+                    document.Id, document.Title, document.ManagingOwner.DisplayName,
                     link.Permission, grant.Id
                 ));
             }

@@ -9,6 +9,7 @@ import {
   putApiDocumentsByIdMutation,
 } from '@/client/@tanstack/react-query.gen'
 import { getApiErrorMessage } from '@/utils/apiError'
+import { workspaceDetailsRootKey } from '@/lib/workspaces'
 
 export type DocumentRole = 'owner' | 'editor' | 'viewer'
 
@@ -106,6 +107,7 @@ export function useEditorDocument({ docId, hasApiDocumentId, onEntrypointChanged
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getApiDocumentsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getApiDocumentsByIdQueryKey(documentOptions) }),
+        updatedDocument?.workspaceId && queryClient.invalidateQueries({ queryKey: workspaceDetailsRootKey }),
       ])
     },
   })

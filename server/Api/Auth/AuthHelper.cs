@@ -63,12 +63,9 @@ public static class AuthHelper
         var user = await GetCurrentUserAsync(context, userService);
         if (user is not null)
         {
-            if (document.OwnerId == user.Id)
-                return new DocumentAccessInfo(user, null, "owner");
-
-            var collab = document.Collaborators.FirstOrDefault(c => c.UserId == user.Id);
-            if (collab is not null)
-                return new DocumentAccessInfo(user, null, collab.Role);
+            var (role, isWorkspaceMember) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not null)
+                return new DocumentAccessInfo(user, null, role, isWorkspaceMember);
 
             // Logged-in user might have an anonymous access grant for this document
             var grant = await documentService.GetActiveGrantByUserAndDocumentAsync(user.Id, document.Id);
@@ -90,4 +87,4 @@ public static class AuthHelper
 /// Result of document access resolution.
 /// User is non-null if logged in. Grant is non-null if accessing via anonymous link.
 /// Role is null if the user is authenticated but has no access to the document (→ 403).
-public record DocumentAccessInfo(User? User, AnonymousAccessGrant? Grant, string? Role);
+public record DocumentAccessInfo(User? User, AnonymousAccessGrant? Grant, string? Role, bool IsWorkspaceMember = false);

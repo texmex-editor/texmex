@@ -13,6 +13,7 @@ public class SwaggerTagOrder : IDocumentFilter
         [
             new() { Name = "Auth", Description = "Registration, login, and session management." },
             new() { Name = "Documents", Description = "Document CRUD and real-time presence." },
+            new() { Name = "Workspaces", Description = "Shared workspaces, members, folders, and document locations." },
             new() { Name = "Templates", Description = "System and user templates — starting points for new documents." },
             new() { Name = "Files", Description = "Upload, download, rename, and delete auxiliary files (images, .bib, .sty, etc.)." },
             new() { Name = "Collaborators", Description = "Manage permanent document collaborators by email or user ID." },

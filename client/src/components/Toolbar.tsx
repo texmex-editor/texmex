@@ -6,8 +6,9 @@ import { ShareDocumentButton } from '@/components/ShareDocumentButton';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { LogOut } from 'lucide-react';
+import { ArrowLeft, LogOut } from 'lucide-react';
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 interface ToolbarProps {
   docId: string;
@@ -29,6 +30,7 @@ interface ToolbarProps {
    * the cramped editor pane header.
    */
   centerSlot?: React.ReactNode;
+  workspaceHref?: string;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -42,6 +44,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onLogout,
   onUserUpdated,
   centerSlot,
+  workspaceHref,
 }) => {
   const getInitials = (displayName?: string | null, email?: string | null) => {
     const source = (displayName || email || '').trim();
@@ -75,6 +78,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </p>
         </div>
       </a>
+
+      {workspaceHref && (
+        <Button asChild size="sm" variant="ghost">
+          <Link to={workspaceHref}><ArrowLeft /><span className="sr-only sm:not-sr-only">Workspace</span></Link>
+        </Button>
+      )}
 
       {centerSlot && (
         <div className="ml-4 flex min-w-0 flex-1 items-center justify-center">

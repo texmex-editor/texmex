@@ -155,6 +155,7 @@ public static class YjsRelayMiddleware
             }
 
             var isReadOnly = access.Role != "owner" && access.Role != "editor";
+            var checkWorkspaceMembership = access.IsWorkspaceMember && access.Role == "editor";
 
             // Auth passed — accept the WebSocket and join the room
             var roomName = documentId.ToString();
@@ -167,7 +168,10 @@ public static class YjsRelayMiddleware
                 isReadOnly,
                 access.User?.Id,
                 access.Grant?.Id,
-                access.User?.DisplayName ?? access.Grant?.DisplayName ?? "Unknown");
+                access.User?.DisplayName ?? access.Grant?.DisplayName ?? "Unknown")
+            {
+                IsReady = !checkWorkspaceMembership,
+            };
 
             // Acquire a lifetime token on the room. EnsureRoomAsync handles the get-or-create,
             // loads state from DB if this is the creator, and retries against a dying room.
@@ -176,71 +180,84 @@ public static class YjsRelayMiddleware
             var roomState = await EnsureRoomAsync(documentId, () => documentService.GetStateAsync(documentId));
             roomState.Clients.TryAdd(ws, clientInfo);
 
-            // Push the server's current state to the connecting client as sync step 2. Without
-            // this the server is a passive relay — a single client reconnecting from a cold tab
-            // (no peer to sync from) would never receive persisted edits even though they're in
-            // the DB. The client's WebsocketProvider will apply this update and reconcile against
-            // any local state it has via the standard y-protocols sync handshake.
             try
             {
-                var initialState = await roomState.ExportStateAsync();
-                if (initialState.Length > 0)
+                // Register before rechecking so a concurrent removal can find this connection.
+                // Keep it out of broadcasts until the membership check completes.
+                if (checkWorkspaceMembership)
                 {
-                    var syncStep2 = YjsProtocol.BuildSyncStep2(initialState);
+                    if (!await documentService.IsWorkspaceMemberAsync(document.WorkspaceId!.Value, access.User!.Id))
+                    {
+                        if (ws.State == WebSocketState.Open)
+                            await ws.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, "Access revoked", context.RequestAborted);
+                        return;
+                    }
+                    clientInfo.IsReady = true;
+                }
+
+                // Push the server's current state to the connecting client as sync step 2. Without
+                // this the server is a passive relay — a single client reconnecting from a cold tab
+                // (no peer to sync from) would never receive persisted edits even though they're in
+                // the DB. The client's WebsocketProvider will apply this update and reconcile against
+                // any local state it has via the standard y-protocols sync handshake.
+                try
+                {
+                    var initialState = await roomState.ExportStateAsync();
+                    if (initialState.Length > 0)
+                    {
+                        var syncStep2 = YjsProtocol.BuildSyncStep2(initialState);
+                        await clientInfo.SendLock.WaitAsync();
+                        try
+                        {
+                            await ws.SendAsync(syncStep2, WebSocketMessageType.Binary, true, CancellationToken.None);
+                        }
+                        finally
+                        {
+                            clientInfo.SendLock.Release();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[texmex] Warning: Failed to send initial state to '{clientInfo.DisplayName}': {ex.Message}");
+                }
+
+                // Request the client's state via sync step 1. The sync step 2 above is a one-way push
+                // (server → client); this completes the handshake (client → server) so a reconnecting
+                // client's offline edits are pulled into the server doc and persisted. Sent even when
+                // the server state is empty — the point is to ask the client for what it has. Without
+                // this, offline edits only survive if another peer is online to drive the sync via
+                // broadcast; a client reconnecting alone would lose them.
+                //
+                // Read-only clients receive this too and will reply with a sync step 2; the receive
+                // loop's viewer gate drops that (see IsSyncWrite) so they can't mutate the server doc.
+                try
+                {
+                    var stateVector = await roomState.ExportStateVectorAsync();
+                    var syncStep1 = YjsProtocol.BuildSyncStep1(stateVector);
                     await clientInfo.SendLock.WaitAsync();
                     try
                     {
-                        await ws.SendAsync(syncStep2, WebSocketMessageType.Binary, true, CancellationToken.None);
+                        await ws.SendAsync(syncStep1, WebSocketMessageType.Binary, true, CancellationToken.None);
                     }
                     finally
                     {
                         clientInfo.SendLock.Release();
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[texmex] Warning: Failed to send initial state to '{clientInfo.DisplayName}': {ex.Message}");
-            }
-
-            // Request the client's state via sync step 1. The sync step 2 above is a one-way push
-            // (server → client); this completes the handshake (client → server) so a reconnecting
-            // client's offline edits are pulled into the server doc and persisted. Sent even when
-            // the server state is empty — the point is to ask the client for what it has. Without
-            // this, offline edits only survive if another peer is online to drive the sync via
-            // broadcast; a client reconnecting alone would lose them.
-            //
-            // Read-only clients receive this too and will reply with a sync step 2; the receive
-            // loop's viewer gate drops that (see IsSyncWrite) so they can't mutate the server doc.
-            try
-            {
-                var stateVector = await roomState.ExportStateVectorAsync();
-                var syncStep1 = YjsProtocol.BuildSyncStep1(stateVector);
-                await clientInfo.SendLock.WaitAsync();
-                try
+                catch (Exception ex)
                 {
-                    await ws.SendAsync(syncStep1, WebSocketMessageType.Binary, true, CancellationToken.None);
+                    Console.WriteLine($"[texmex] Warning: Failed to send sync step 1 to '{clientInfo.DisplayName}': {ex.Message}");
                 }
-                finally
+
+                // Update last_seen_at for anonymous grant holders
+                if (access.Grant is not null)
                 {
-                    clientInfo.SendLock.Release();
+                    await documentService.UpdateGrantLastSeenAsync(access.Grant.Id);
                 }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[texmex] Warning: Failed to send sync step 1 to '{clientInfo.DisplayName}': {ex.Message}");
-            }
 
-            // Update last_seen_at for anonymous grant holders
-            if (access.Grant is not null)
-            {
-                await documentService.UpdateGrantLastSeenAsync(access.Grant.Id);
-            }
+                Console.WriteLine($"[texmex] {clientInfo.DisplayName} joined room '{roomName}' as {access.Role} ({roomState.Clients.Count} clients)");
 
-            Console.WriteLine($"[texmex] {clientInfo.DisplayName} joined room '{roomName}' as {access.Role} ({roomState.Clients.Count} clients)");
-
-            try
-            {
                 const int maxMessageSize = 1_048_576; // 1 MB
                 var buffer = new byte[64 * 1024];
 
@@ -309,7 +326,7 @@ public static class YjsRelayMiddleware
 
                     foreach (var (peer, peerInfo) in roomState.Clients)
                     {
-                        if (peer != ws && peer.State == WebSocketState.Open)
+                        if (peer != ws && peerInfo.IsReady && peer.State == WebSocketState.Open)
                         {
                             // Peer's ClientInfo may be disposed mid-iteration by its own receive loop's
                             // finally. Acquire inside the try; silently skip on ObjectDisposedException.
@@ -425,7 +442,7 @@ public static class YjsRelayMiddleware
             // Filter read-only clients when the message isn't allowed to reach them.
             if (!includeReadOnlyClients && clientInfo.IsReadOnly) continue;
 
-            if (ws.State != WebSocketState.Open) continue;
+            if (!clientInfo.IsReady || ws.State != WebSocketState.Open) continue;
 
             // A peer's receive-loop finally can dispose its ClientInfo (and its SendLock)
             // concurrently. Acquire inside the try and silently skip on ObjectDisposedException.
@@ -483,13 +500,16 @@ public static class YjsRelayMiddleware
         {
             if (clientInfo.UserId == userId && ws.State == WebSocketState.Open)
             {
+                clientInfo.IsReady = false;
+                clientInfo.IsReadOnly = true;
+                using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try
                 {
-                    await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Access revoked", CancellationToken.None);
+                    await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Access revoked", closeTimeout.Token);
                 }
                 catch
                 {
-                    // Already disconnected
+                    ws.Abort();
                 }
             }
         }

@@ -16,6 +16,9 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
     public DbSet<AnonymousAccessGrant> AnonymousAccessGrants => Set<AnonymousAccessGrant>();
     public DbSet<Template> Templates => Set<Template>();
     public DbSet<TemplateFile> TemplateFiles => Set<TemplateFile>();
+    public DbSet<Workspace> Workspaces => Set<Workspace>();
+    public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
+    public DbSet<WorkspaceFolder> WorkspaceFolders => Set<WorkspaceFolder>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,6 +40,40 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
                 .HasDatabaseName("idx_users_external_id");
         });
 
+        modelBuilder.Entity<Workspace>(e =>
+        {
+            e.ToTable("workspaces");
+            e.Property(w => w.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+            e.Property(w => w.Name).HasColumnName("name").HasMaxLength(100);
+            e.Property(w => w.OwnerId).HasColumnName("owner_id");
+            e.HasOne(w => w.Owner).WithMany().HasForeignKey(w => w.OwnerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WorkspaceMember>(e =>
+        {
+            e.ToTable("workspace_members");
+            e.HasKey(m => new { m.WorkspaceId, m.UserId });
+            e.Property(m => m.WorkspaceId).HasColumnName("workspace_id");
+            e.Property(m => m.UserId).HasColumnName("user_id");
+            e.HasOne<Workspace>().WithMany(w => w.Members).HasForeignKey(m => m.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(m => m.User).WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkspaceFolder>(e =>
+        {
+            e.ToTable("workspace_folders");
+            e.Property(f => f.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
+            e.Property(f => f.WorkspaceId).HasColumnName("workspace_id");
+            e.Property(f => f.ParentId).HasColumnName("parent_id");
+            e.Property(f => f.Name).HasColumnName("name").HasMaxLength(100);
+            e.HasAlternateKey(f => new { f.WorkspaceId, f.Id });
+            e.HasOne<Workspace>().WithMany().HasForeignKey(f => f.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkspaceFolder>().WithMany().HasForeignKey(f => new { f.WorkspaceId, f.ParentId })
+                .HasPrincipalKey(f => new { f.WorkspaceId, f.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(f => new { f.WorkspaceId, f.ParentId, f.Name })
+                .IsUnique().AreNullsDistinct(false);
+        });
+
         // ── Documents ─────────────────────────────────────────────
         modelBuilder.Entity<Document>(e =>
         {
@@ -44,6 +81,8 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
             e.Property(d => d.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
             e.Property(d => d.Title).HasColumnName("title").HasMaxLength(255).HasDefaultValue("Untitled");
             e.Property(d => d.OwnerId).HasColumnName("owner_id");
+            e.Property(d => d.WorkspaceId).HasColumnName("workspace_id");
+            e.Property(d => d.WorkspaceFolderId).HasColumnName("workspace_folder_id");
             e.Property(d => d.Entrypoint).HasColumnName("entrypoint").HasMaxLength(255).HasDefaultValue("main.tex");
             e.Property(d => d.YjsState).HasColumnName("yjs_state");
             e.Property(d => d.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
@@ -55,6 +94,10 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
                 .OnDelete(DeleteBehavior.Restrict);
 
             e.HasIndex(d => d.OwnerId).HasDatabaseName("idx_documents_owner_id");
+            e.HasOne(d => d.Workspace).WithMany().HasForeignKey(d => d.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkspaceFolder>().WithMany().HasForeignKey(d => new { d.WorkspaceId, d.WorkspaceFolderId })
+                .HasPrincipalKey(f => new { f.WorkspaceId, f.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("CK_documents_workspace_folder", "workspace_folder_id IS NULL OR workspace_id IS NOT NULL"));
         });
 
         // ── DocumentCollaborators ─────────────────────────────────

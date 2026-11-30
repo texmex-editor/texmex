@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Route,
   BrowserRouter as Router,
@@ -11,10 +12,12 @@ import EditorPage from './pages/EditorPage';
 import GettingStartedPage from './pages/GettingStartedPage';
 import JoinDocumentPage from './pages/JoinDocumentPage';
 import LandingPage from './pages/LandingPage';
+import WorkspacesPage from './pages/WorkspacesPage';
 
 const App: React.FC = () => {
   const [user, setUser] = useState<AuthResponse | null>(null);
   const [isSessionLoading, setIsSessionLoading] = useState<boolean>(true);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let isMounted = true;
@@ -41,6 +44,7 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     await logoutSession();
+    queryClient.clear();
     setUser(null);
   };
 
@@ -79,6 +83,9 @@ const App: React.FC = () => {
           element={<GettingStartedPage />}
         />
         <Route path="/documents/:entrypoint" element={editorElement} />
+        <Route path="/workspaces/:workspaceId?" element={
+          <WorkspacesPage user={user} isSessionLoading={isSessionLoading} onLogout={handleLogout} onUserUpdated={setUser} />
+        } />
       </Routes>
       <Toaster />
     </Router>

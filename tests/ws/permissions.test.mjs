@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import {
-  registerUser, createDocument, getMainFileId, addCollaborator, setRole,
+  api, registerUser, createDocument, getMainFileId, addCollaborator, setRole,
   makeProvider, makeRawWs, waitConnected, waitOpen, collectRawText, buildUpdateMessage,
   waitUntil, sleep,
 } from "./helpers.mjs";
@@ -91,5 +92,38 @@ test("live downgrade editor->viewer rejects the next edit", async () => {
   } finally {
     ownerProvider.provider.destroy();
     userWs.close();
+  }
+});
+
+test("workspace members can edit over WebSocket until their membership is removed", async () => {
+  const owner = await registerUser("workspace-owner");
+  const member = await registerUser("workspace-editor");
+  const created = await api(owner.cookie, "POST", "/api/workspaces", { name: "WS research team" });
+  assert.equal(created.status, 201);
+  const workspace = await created.json();
+  const workspacePath = `/api/workspaces/${workspace.id}`;
+  const added = await api(owner.cookie, "POST", `${workspacePath}/members`, { email: member.email });
+  assert.equal(added.status, 201);
+
+  const createdDoc = await api(owner.cookie, "POST", "/api/documents", { title: "Shared notes", workspaceId: workspace.id });
+  assert.equal(createdDoc.status, 201);
+  const document = await createdDoc.json();
+  const fileId = await getMainFileId(owner.cookie, document.id);
+  const ownerProvider = makeProvider(document.id, owner.cookie);
+  const memberWs = makeRawWs(document.id, member.cookie);
+
+  try {
+    await Promise.all([waitConnected(ownerProvider.provider), waitOpen(memberWs)]);
+    memberWs.send(buildUpdateMessage(fileId, "workspace edit"));
+    await waitUntil(() => ownerProvider.ydoc.getText(fileId).toString().includes("workspace edit"));
+
+    const closed = once(memberWs, "close");
+    const removed = await api(owner.cookie, "DELETE", `${workspacePath}/members/${member.userId}`);
+    assert.equal(removed.status, 204);
+    const [code] = await closed;
+    assert.equal(code, 1008);
+  } finally {
+    ownerProvider.provider.destroy();
+    memberWs.close();
   }
 });

@@ -22,7 +22,7 @@ public static class CollaboratorEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             var targetUser = await userService.GetByEmailAsync(request.Email);
@@ -32,7 +32,7 @@ public static class CollaboratorEndpoints
             if (targetUser.Id == user.Id)
                 return Results.Problem(detail: "Cannot add yourself as a collaborator", statusCode: 400);
 
-            if (targetUser.Id == document.OwnerId)
+            if (targetUser.Id == document.ManagingOwnerId)
                 return Results.Problem(detail: "Cannot add the document owner as a collaborator", statusCode: 400);
 
             if (document.Collaborators.Any(c => c.UserId == targetUser.Id))
@@ -73,9 +73,9 @@ public static class CollaboratorEndpoints
 
             // Include the owner as a synthetic entry with role "owner"
             var ownerEntry = new CollaboratorResponse(
-                document.Owner.Id,
-                document.Owner.Email,
-                document.Owner.DisplayName,
+                document.ManagingOwner.Id,
+                document.ManagingOwner.Email,
+                document.ManagingOwner.DisplayName,
                 "owner",
                 document.CreatedAt
             );
@@ -118,10 +118,10 @@ public static class CollaboratorEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            if (document.ManagingOwnerId != user.Id)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
-            if (userId == document.OwnerId)
+            if (userId == document.ManagingOwnerId)
                 return Results.Problem(detail: "Cannot change the owner's role", statusCode: 400);
 
             var collaborator = await documentService.GetCollaboratorAsync(documentId, userId);
@@ -131,7 +131,8 @@ public static class CollaboratorEndpoints
             await documentService.UpdateCollaboratorRoleAsync(collaborator, request.Role);
 
             // Update any active WebSocket connection's permission in real time
-            YjsRelayMiddleware.UpdateClientPermission(documentId, userId, request.Role == "viewer");
+            var (role, _) = await documentService.GetRegisteredAccessAsync(document, userId);
+            YjsRelayMiddleware.UpdateClientPermission(documentId, userId, role == "viewer");
 
             return Results.Ok(new CollaboratorResponse(
                 collaborator.UserId,
@@ -159,12 +160,12 @@ public static class CollaboratorEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            var isOwner = document.OwnerId == user.Id;
+            var isOwner = document.ManagingOwnerId == user.Id;
             var isSelfRemove = user.Id == userId;
             if (!isOwner && !isSelfRemove)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
-            if (userId == document.OwnerId)
+            if (userId == document.ManagingOwnerId)
                 return Results.Problem(detail: "Cannot remove the document owner", statusCode: 400);
 
             var collaborator = await documentService.GetCollaboratorAsync(documentId, userId);

@@ -90,6 +90,8 @@ export type CreateAnonymousLinkRequest = {
 export type CreateDocumentRequest = {
     title?: string | null;
     templateId?: string | null;
+    workspaceId?: string | null;
+    workspaceFolderId?: string | null;
 };
 
 export type CreateVersionRequest = {
@@ -103,6 +105,7 @@ export type DocumentListResponse = {
     ownerDisplayName?: string | null;
     updatedAt?: string;
     role?: string | null;
+    workspaceName?: string | null;
 };
 
 export type DocumentResponse = {
@@ -114,6 +117,8 @@ export type DocumentResponse = {
     updatedAt?: string;
     role?: string | null;
     accessorDisplayName?: string | null;
+    workspaceId?: string | null;
+    workspaceFolderId?: string | null;
 };
 
 export type FileResponse = {
@@ -230,6 +235,58 @@ export type VersionResponse = {
     creatorDisplayName?: string | null;
     createdAt?: string;
     sourceText?: string | null;
+};
+
+export type WorkspaceDetailsResponse = {
+    id?: string;
+    name?: string | null;
+    role?: string | null;
+    folders?: Array<WorkspaceFolderResponse> | null;
+    documents?: Array<WorkspaceDocumentResponse> | null;
+    members?: Array<WorkspaceMemberResponse> | null;
+};
+
+export type WorkspaceDocumentLocationRequest = {
+    folderId?: string | null;
+};
+
+export type WorkspaceDocumentResponse = {
+    id?: string;
+    title?: string | null;
+    entrypoint?: string | null;
+    folderId?: string | null;
+};
+
+export type WorkspaceFolderRequest = {
+    name: string;
+    parentId?: string | null;
+};
+
+export type WorkspaceFolderResponse = {
+    id?: string;
+    name?: string | null;
+    parentId?: string | null;
+};
+
+export type WorkspaceMemberRequest = {
+    email: string;
+};
+
+export type WorkspaceMemberResponse = {
+    id?: string;
+    displayName?: string | null;
+    email?: string | null;
+    role?: string | null;
+};
+
+export type WorkspaceNameRequest = {
+    name: string;
+};
+
+export type WorkspaceResponse = {
+    id?: string;
+    name?: string | null;
+    role?: string | null;
 };
 
 export type PostApiJoinAnonymousByTokenData = {
@@ -1860,3 +1917,219 @@ export type PostApiDocumentsByDocumentIdVersionsByVersionIdRestoreResponses = {
      */
     200: unknown;
 };
+
+export type GetApiWorkspacesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/workspaces';
+};
+
+export type GetApiWorkspacesResponses = {
+    /**
+     * Success
+     */
+    200: Array<WorkspaceResponse>;
+};
+
+export type GetApiWorkspacesResponse = GetApiWorkspacesResponses[keyof GetApiWorkspacesResponses];
+
+export type PostApiWorkspacesData = {
+    body: WorkspaceNameRequest;
+    path?: never;
+    query?: never;
+    url: '/api/workspaces';
+};
+
+export type PostApiWorkspacesResponses = {
+    /**
+     * Created
+     */
+    201: WorkspaceResponse;
+};
+
+export type PostApiWorkspacesResponse = PostApiWorkspacesResponses[keyof PostApiWorkspacesResponses];
+
+export type DeleteApiWorkspacesByWorkspaceIdData = {
+    body?: never;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}';
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdResponse = DeleteApiWorkspacesByWorkspaceIdResponses[keyof DeleteApiWorkspacesByWorkspaceIdResponses];
+
+export type GetApiWorkspacesByWorkspaceIdData = {
+    body?: never;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}';
+};
+
+export type GetApiWorkspacesByWorkspaceIdResponses = {
+    /**
+     * Success
+     */
+    200: WorkspaceDetailsResponse;
+};
+
+export type GetApiWorkspacesByWorkspaceIdResponse = GetApiWorkspacesByWorkspaceIdResponses[keyof GetApiWorkspacesByWorkspaceIdResponses];
+
+export type PatchApiWorkspacesByWorkspaceIdData = {
+    body: WorkspaceNameRequest;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}';
+};
+
+export type PatchApiWorkspacesByWorkspaceIdResponses = {
+    /**
+     * Success
+     */
+    200: WorkspaceResponse;
+};
+
+export type PatchApiWorkspacesByWorkspaceIdResponse = PatchApiWorkspacesByWorkspaceIdResponses[keyof PatchApiWorkspacesByWorkspaceIdResponses];
+
+export type GetApiWorkspacesByWorkspaceIdFoldersData = {
+    body?: never;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/folders';
+};
+
+export type GetApiWorkspacesByWorkspaceIdFoldersResponses = {
+    /**
+     * Success
+     */
+    200: Array<WorkspaceFolderResponse>;
+};
+
+export type GetApiWorkspacesByWorkspaceIdFoldersResponse = GetApiWorkspacesByWorkspaceIdFoldersResponses[keyof GetApiWorkspacesByWorkspaceIdFoldersResponses];
+
+export type PostApiWorkspacesByWorkspaceIdFoldersData = {
+    body: WorkspaceFolderRequest;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/folders';
+};
+
+export type PostApiWorkspacesByWorkspaceIdFoldersResponses = {
+    /**
+     * Created
+     */
+    201: WorkspaceFolderResponse;
+};
+
+export type PostApiWorkspacesByWorkspaceIdFoldersResponse = PostApiWorkspacesByWorkspaceIdFoldersResponses[keyof PostApiWorkspacesByWorkspaceIdFoldersResponses];
+
+export type DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdData = {
+    body?: never;
+    path: {
+        workspaceId: string;
+        folderId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/folders/{folderId}';
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse = DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses[keyof DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses];
+
+export type PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdData = {
+    body: WorkspaceNameRequest;
+    path: {
+        workspaceId: string;
+        folderId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/folders/{folderId}';
+};
+
+export type PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses = {
+    /**
+     * Success
+     */
+    200: WorkspaceFolderResponse;
+};
+
+export type PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse = PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses[keyof PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponses];
+
+export type PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationData = {
+    body: WorkspaceDocumentLocationRequest;
+    path: {
+        workspaceId: string;
+        documentId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/documents/{documentId}/location';
+};
+
+export type PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponse = PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponses[keyof PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponses];
+
+export type PostApiWorkspacesByWorkspaceIdMembersData = {
+    body: WorkspaceMemberRequest;
+    path: {
+        workspaceId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/members';
+};
+
+export type PostApiWorkspacesByWorkspaceIdMembersResponses = {
+    /**
+     * Created
+     */
+    201: WorkspaceMemberResponse;
+};
+
+export type PostApiWorkspacesByWorkspaceIdMembersResponse = PostApiWorkspacesByWorkspaceIdMembersResponses[keyof PostApiWorkspacesByWorkspaceIdMembersResponses];
+
+export type DeleteApiWorkspacesByWorkspaceIdMembersByUserIdData = {
+    body?: never;
+    path: {
+        workspaceId: string;
+        userId: string;
+    };
+    query?: never;
+    url: '/api/workspaces/{workspaceId}/members/{userId}';
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponse = DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponses[keyof DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponses];

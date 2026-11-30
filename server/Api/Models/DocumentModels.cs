@@ -8,7 +8,9 @@ public record CreateDocumentRequest(
     [property: MinLength(1, ErrorMessage = "Title cannot be empty."),
                MaxLength(255, ErrorMessage = "Title is too long.")]
     string? Title,
-    Guid? TemplateId = null
+    Guid? TemplateId = null,
+    Guid? WorkspaceId = null,
+    Guid? WorkspaceFolderId = null
 );
 
 // Both fields optional — only provided fields get updated (partial update)
@@ -30,7 +32,9 @@ public record DocumentResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     string Role,
-    string? AccessorDisplayName = null
+    string? AccessorDisplayName = null,
+    Guid? WorkspaceId = null,
+    Guid? WorkspaceFolderId = null
 );
 
 // Active user in a document room (connected via WebSocket)
@@ -45,5 +49,6 @@ public record DocumentListResponse(
     string Title,
     string OwnerDisplayName,
     DateTime UpdatedAt,
-    string Role
+    string Role,
+    string? WorkspaceName = null
 );

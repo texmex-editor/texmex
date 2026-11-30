@@ -47,7 +47,7 @@ export async function registerUser(label = "user") {
   return { cookie, userId: body.id, email };
 }
 
-async function api(cookie, method, path, body) {
+export async function api(cookie, method, path, body) {
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },

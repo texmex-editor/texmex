@@ -9,6 +9,7 @@ public class ClientInfo(SemaphoreSlim sendLock, bool isReadOnly, Guid? userId, G
 {
     public SemaphoreSlim SendLock { get; } = sendLock;
     public bool IsReadOnly { get; set; } = isReadOnly;
+    public volatile bool IsReady = true;
     public Guid? UserId { get; } = userId;
     public Guid? GrantId { get; } = grantId;
     public string DisplayName { get; } = displayName;

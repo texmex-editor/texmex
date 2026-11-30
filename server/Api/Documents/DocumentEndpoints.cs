@@ -1,5 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TexMex.Api.Auth;
 using TexMex.Api.Models;
+using TexMex.Data;
 using TexMex.Data.Schemas;
 using TexMex.Data.Services;
 using TexMex.WebSockets;
@@ -7,7 +10,7 @@ using TexMex.WebSockets;
 namespace TexMex.Api.Documents;
 
 /// Document CRUD. All endpoints require a valid session cookie.
-/// Access: create/list = any user, get = owner or collaborator, update = owner or editor, delete = owner only.
+/// Personal ownership, workspace membership, and direct sharing determine access.
 public static class DocumentEndpoints
 {
     public static void MapDocumentEndpoints(this WebApplication app)
@@ -15,16 +18,31 @@ public static class DocumentEndpoints
         var group = app.MapGroup("/api/documents");
 
         // Create a new document (defaults to "Untitled" + main.tex)
-        group.MapPost("/", async (CreateDocumentRequest request, DocumentService documentService, TemplateService templateService, UserService userService, HttpContext context) =>
+        group.MapPost("/", async (CreateDocumentRequest request, DocumentService documentService, TemplateService templateService,
+            UserService userService, TexMexDbContext db, HttpContext context) =>
         {
             var user = await AuthHelper.GetCurrentUserAsync(context, userService);
             if (user is null)
                 return Results.Problem(detail: "Not authenticated", statusCode: 401);
 
-            Document document;
+            if (request.WorkspaceFolderId is not null && request.WorkspaceId is null)
+                return Results.Problem(detail: "Select a workspace for this folder.", statusCode: 400);
+
+            Workspace? workspace = null;
+            if (request.WorkspaceId is Guid workspaceId)
+            {
+                workspace = await db.Workspaces.Include(w => w.Owner).FirstOrDefaultAsync(w => w.Id == workspaceId &&
+                    (w.OwnerId == user.Id || w.Members.Any(m => m.UserId == user.Id)));
+                if (workspace is null)
+                    return Results.Problem(detail: "Workspace not found", statusCode: 404);
+                if (request.WorkspaceFolderId is Guid folderId && !await WorkspaceEndpoints.FolderExistsAsync(db, workspaceId, folderId))
+                    return Results.Problem(detail: "Workspace folder not found", statusCode: 404);
+            }
+
+            Template? template = null;
             if (request.TemplateId is Guid templateId)
             {
-                var template = await templateService.GetByIdAsync(templateId);
+                template = await templateService.GetByIdAsync(templateId);
                 if (template is null)
                     return Results.Problem(detail: "Template not found", statusCode: 404);
 
@@ -34,47 +52,37 @@ public static class DocumentEndpoints
                     || template.IsPublic;
                 if (!isVisible)
                     return Results.Problem(detail: "Template not found", statusCode: 404);
-
-                document = await documentService.CreateFromTemplateAsync(user.Id, request.Title, template);
             }
-            else
+
+            Document document;
+            try
             {
-                document = await documentService.CreateAsync(user.Id, request.Title);
+                document = template is null
+                    ? await documentService.CreateAsync(user.Id, request.Title, workspace, request.WorkspaceFolderId)
+                    : await documentService.CreateFromTemplateAsync(user.Id, request.Title, template, workspace, request.WorkspaceFolderId);
+            }
+            catch (DbUpdateException ex) when (workspace is not null &&
+                ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+            {
+                return Results.Problem(detail: "The workspace or folder is no longer available.", statusCode: 409);
             }
 
-            return Results.Created($"/api/documents/{document.Id}", new DocumentResponse(
-                document.Id,
-                document.Title,
-                document.Owner.DisplayName,
-                document.Entrypoint,
-                document.CreatedAt,
-                document.UpdatedAt,
-                "owner"
-            ));
+            return Results.Created($"/api/documents/{document.Id}", ToResponse(document,
+                document.ManagingOwnerId == user.Id ? "owner" : "editor", workspace is not null));
         }).WithTags("Documents")
           .WithSummary("Creates a new document, optionally seeded from a template.")
           .Produces<DocumentResponse>(StatusCodes.Status201Created)
           .Produces(StatusCodes.Status401Unauthorized)
           .Produces(StatusCodes.Status404NotFound);
 
-        // List all docs the user owns or collaborates on, sorted by most recent
+        // List personal, workspace, and directly shared documents by most recent update.
         group.MapGet("/", async (DocumentService documentService, UserService userService, HttpContext context) =>
         {
             var user = await AuthHelper.GetCurrentUserAsync(context, userService);
             if (user is null)
                 return Results.Problem(detail: "Not authenticated", statusCode: 401);
 
-            var documents = await documentService.GetUserDocumentsAsync(user.Id);
-
-            var response = documents.Select(x => new DocumentListResponse(
-                x.Document.Id,
-                x.Document.Title,
-                x.Document.Owner.DisplayName,
-                x.Document.UpdatedAt,
-                x.Role
-            ));
-
-            return Results.Ok(response);
+            return Results.Ok(await documentService.GetUserDocumentsAsync(user.Id));
         }).WithTags("Documents")
           .WithSummary("Lists all documents for the current user.")
           .Produces<IEnumerable<DocumentListResponse>>(StatusCodes.Status200OK)
@@ -93,16 +101,8 @@ public static class DocumentEndpoints
             if (access.Role is null)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
-            return Results.Ok(new DocumentResponse(
-                document.Id,
-                document.Title,
-                document.Owner.DisplayName,
-                document.Entrypoint,
-                document.CreatedAt,
-                document.UpdatedAt,
-                access.Role,
-                access.User?.DisplayName ?? access.Grant?.DisplayName
-            ));
+            return Results.Ok(ToResponse(document, access.Role, access.IsWorkspaceMember,
+                access.User?.DisplayName ?? access.Grant?.DisplayName));
         }).WithTags("Documents")
           .WithSummary("Gets a single document by ID.")
           .Produces<DocumentResponse>(StatusCodes.Status200OK)
@@ -121,9 +121,8 @@ public static class DocumentEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            var isOwner = document.OwnerId == user.Id;
-            var isEditor = document.Collaborators.Any(c => c.UserId == user.Id && c.Role == "editor");
-            if (!isOwner && !isEditor)
+            var (role, isWorkspaceMember) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not ("owner" or "editor"))
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             if (request.Title is not null)
@@ -143,17 +142,7 @@ public static class DocumentEndpoints
 
             await documentService.UpdateAsync(document);
 
-            var updateRole = isOwner ? "owner" : "editor"; // viewers can't reach this code
-
-            return Results.Ok(new DocumentResponse(
-                document.Id,
-                document.Title,
-                document.Owner.DisplayName,
-                document.Entrypoint,
-                document.CreatedAt,
-                document.UpdatedAt,
-                updateRole
-            ));
+            return Results.Ok(ToResponse(document, role, isWorkspaceMember));
         }).WithTags("Documents")
           .WithSummary("Updates a document.")
           .Produces<DocumentResponse>(StatusCodes.Status200OK)
@@ -161,7 +150,7 @@ public static class DocumentEndpoints
           .Produces(StatusCodes.Status403Forbidden)
           .Produces(StatusCodes.Status404NotFound);
 
-        // Delete doc — owner only (cascade deletes collaborators, versions, files, etc.)
+        // Delete doc — personal owner or workspace member.
         group.MapDelete("/{id:guid}", async (Guid id, DocumentService documentService, UserService userService, HttpContext context) =>
         {
             var user = await AuthHelper.GetCurrentUserAsync(context, userService);
@@ -172,7 +161,8 @@ public static class DocumentEndpoints
             if (document is null)
                 return Results.Problem(detail: "Document not found", statusCode: 404);
 
-            if (document.OwnerId != user.Id)
+            var (role, isWorkspaceMember) = await documentService.GetRegisteredAccessAsync(document, user.Id);
+            if (role != "owner" && !isWorkspaceMember)
                 return Results.Problem(detail: "Forbidden", statusCode: 403);
 
             await documentService.DeleteAsync(document);
@@ -208,7 +198,7 @@ public static class DocumentEndpoints
 
             foreach (var (ws, clientInfo) in roomState.Clients)
             {
-                if (ws.State != System.Net.WebSockets.WebSocketState.Open) continue;
+                if (!clientInfo.IsReady || ws.State != System.Net.WebSockets.WebSocketState.Open) continue;
 
                 var key = clientInfo.UserId?.ToString() ?? clientInfo.GrantId?.ToString() ?? clientInfo.DisplayName;
                 if (!seen.Add(key)) continue;
@@ -225,4 +215,9 @@ public static class DocumentEndpoints
           .Produces(StatusCodes.Status403Forbidden)
           .Produces(StatusCodes.Status404NotFound);
     }
+
+    private static DocumentResponse ToResponse(Document document, string role, bool isWorkspaceMember, string? accessorDisplayName = null) =>
+        new(document.Id, document.Title, document.ManagingOwner.DisplayName, document.Entrypoint,
+            document.CreatedAt, document.UpdatedAt, role, accessorDisplayName,
+            isWorkspaceMember ? document.WorkspaceId : null, isWorkspaceMember ? document.WorkspaceFolderId : null);
 }
