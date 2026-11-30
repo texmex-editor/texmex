@@ -99,6 +99,14 @@ namespace TexMex.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
 
+                    b.Property<Guid?>("TemplateDraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_draft_id");
+
+                    b.Property<Guid?>("TemplateDraftRevision")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_draft_revision");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -129,6 +137,12 @@ namespace TexMex.Migrations
 
                     b.HasIndex("OwnerId")
                         .HasDatabaseName("idx_documents_owner_id");
+
+                    b.HasIndex("TemplateDraftId");
+
+                    b.HasIndex("OwnerId", "TemplateDraftId")
+                        .IsUnique()
+                        .HasFilter("template_draft_id IS NOT NULL");
 
                     b.HasIndex("WorkspaceId", "WorkspaceFolderId");
 
@@ -437,14 +451,21 @@ namespace TexMex.Migrations
                         .HasColumnName("entrypoint_filename");
 
                     b.Property<bool>("IsPublic")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_public");
 
                     b.Property<Guid?>("OwnerId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -462,6 +483,11 @@ namespace TexMex.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("title");
 
+                    b.Property<Guid?>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Category")
@@ -474,7 +500,12 @@ namespace TexMex.Migrations
                         .IsUnique()
                         .HasDatabaseName("idx_templates_slug");
 
-                    b.ToTable("templates", (string)null);
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("templates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_templates_workspace_scope", "workspace_id IS NULL OR (owner_id IS NOT NULL AND NOT is_public)");
+                        });
                 });
 
             modelBuilder.Entity("TexMex.Data.Schemas.TemplateFile", b =>
@@ -704,6 +735,11 @@ namespace TexMex.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("TexMex.Data.Schemas.Template", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateDraftId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("TexMex.Data.Schemas.Workspace", "Workspace")
                         .WithMany()
                         .HasForeignKey("WorkspaceId")
@@ -822,7 +858,14 @@ namespace TexMex.Migrations
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("TexMex.Data.Schemas.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Owner");
+
+                    b.Navigation("Workspace");
                 });
 
             modelBuilder.Entity("TexMex.Data.Schemas.TemplateFile", b =>

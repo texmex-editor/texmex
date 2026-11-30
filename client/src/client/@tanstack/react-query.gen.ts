@@ -3,8 +3,8 @@
 import { type DefaultError, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { deleteApiDocumentsByDocumentIdAnonymousLinksByLinkId, deleteApiDocumentsByDocumentIdCollaboratorsByUserId, deleteApiDocumentsByDocumentIdLinksByLinkId, deleteApiDocumentsByDocumentIdVersionsByVersionId, deleteApiDocumentsById, deleteApiDocumentsByIdFilesByFileId, deleteApiTemplatesById, deleteApiWorkspacesByWorkspaceId, deleteApiWorkspacesByWorkspaceIdFoldersByFolderId, deleteApiWorkspacesByWorkspaceIdMembersByUserId, get, getApiAuthMe, getApiDocuments, getApiDocumentsByDocumentIdAnonymousLinks, getApiDocumentsByDocumentIdCollaborators, getApiDocumentsByDocumentIdLinks, getApiDocumentsByDocumentIdVersions, getApiDocumentsByDocumentIdVersionsByVersionId, getApiDocumentsById, getApiDocumentsByIdActiveUsers, getApiDocumentsByIdExport, getApiDocumentsByIdFiles, getApiDocumentsByIdFilesByFileId, getApiDocumentsByIdState, getApiTemplates, getApiTemplatesById, getApiTemplatesCategories, getApiWorkspaces, getApiWorkspacesByWorkspaceId, getApiWorkspacesByWorkspaceIdFolders, getHealth, type Options, patchApiAuthMe, patchApiDocumentsByIdFilesByFileId, patchApiTemplatesById, patchApiWorkspacesByWorkspaceId, patchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocation, patchApiWorkspacesByWorkspaceIdFoldersByFolderId, postApiAuthChangeEmail, postApiAuthChangePassword, postApiAuthLogin, postApiAuthLogout, postApiAuthRegister, postApiDocuments, postApiDocumentsByDocumentIdAnonymousLinks, postApiDocumentsByDocumentIdCollaborators, postApiDocumentsByDocumentIdLinks, postApiDocumentsByDocumentIdVersions, postApiDocumentsByDocumentIdVersionsByVersionIdRestore, postApiDocumentsByIdCompile, postApiDocumentsByIdFiles, postApiDocumentsByIdFilesByFileIdDuplicate, postApiDocumentsByIdFilesByOldFileIdReplace, postApiDocumentsByIdFoldersDelete, postApiDocumentsByIdFoldersRename, postApiDocumentsByIdSaveAsTemplate, postApiJoinAnonymousByToken, postApiJoinByToken, postApiWorkspaces, postApiWorkspacesByWorkspaceIdFolders, postApiWorkspacesByWorkspaceIdMembers, putApiDocumentsByDocumentIdCollaboratorsByUserId, putApiDocumentsById, putApiDocumentsByIdState } from '../sdk.gen';
-import type { DeleteApiDocumentsByDocumentIdAnonymousLinksByLinkIdData, DeleteApiDocumentsByDocumentIdCollaboratorsByUserIdData, DeleteApiDocumentsByDocumentIdLinksByLinkIdData, DeleteApiDocumentsByDocumentIdVersionsByVersionIdData, DeleteApiDocumentsByIdData, DeleteApiDocumentsByIdFilesByFileIdData, DeleteApiTemplatesByIdData, DeleteApiWorkspacesByWorkspaceIdData, DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdData, DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse, DeleteApiWorkspacesByWorkspaceIdMembersByUserIdData, DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponse, DeleteApiWorkspacesByWorkspaceIdResponse, GetApiAuthMeData, GetApiAuthMeResponse, GetApiDocumentsByDocumentIdAnonymousLinksData, GetApiDocumentsByDocumentIdAnonymousLinksResponse, GetApiDocumentsByDocumentIdCollaboratorsData, GetApiDocumentsByDocumentIdCollaboratorsResponse, GetApiDocumentsByDocumentIdLinksData, GetApiDocumentsByDocumentIdLinksResponse, GetApiDocumentsByDocumentIdVersionsByVersionIdData, GetApiDocumentsByDocumentIdVersionsByVersionIdResponse, GetApiDocumentsByDocumentIdVersionsData, GetApiDocumentsByDocumentIdVersionsResponse, GetApiDocumentsByIdActiveUsersData, GetApiDocumentsByIdActiveUsersResponse, GetApiDocumentsByIdData, GetApiDocumentsByIdExportData, GetApiDocumentsByIdExportResponse, GetApiDocumentsByIdFilesByFileIdData, GetApiDocumentsByIdFilesByFileIdResponse, GetApiDocumentsByIdFilesData, GetApiDocumentsByIdFilesResponse, GetApiDocumentsByIdResponse, GetApiDocumentsByIdStateData, GetApiDocumentsByIdStateResponse, GetApiDocumentsData, GetApiDocumentsResponse, GetApiTemplatesByIdData, GetApiTemplatesByIdResponse, GetApiTemplatesCategoriesData, GetApiTemplatesCategoriesResponse, GetApiTemplatesData, GetApiTemplatesResponse, GetApiWorkspacesByWorkspaceIdData, GetApiWorkspacesByWorkspaceIdFoldersData, GetApiWorkspacesByWorkspaceIdFoldersResponse, GetApiWorkspacesByWorkspaceIdResponse, GetApiWorkspacesData, GetApiWorkspacesResponse, GetData, GetHealthData, PatchApiAuthMeData, PatchApiAuthMeResponse, PatchApiDocumentsByIdFilesByFileIdData, PatchApiDocumentsByIdFilesByFileIdResponse, PatchApiTemplatesByIdData, PatchApiTemplatesByIdResponse, PatchApiWorkspacesByWorkspaceIdData, PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationData, PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponse, PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdData, PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse, PatchApiWorkspacesByWorkspaceIdResponse, PostApiAuthChangeEmailData, PostApiAuthChangeEmailResponse, PostApiAuthChangePasswordData, PostApiAuthLoginData, PostApiAuthLoginResponse, PostApiAuthLogoutData, PostApiAuthRegisterData, PostApiAuthRegisterResponse, PostApiDocumentsByDocumentIdAnonymousLinksData, PostApiDocumentsByDocumentIdAnonymousLinksResponse, PostApiDocumentsByDocumentIdCollaboratorsData, PostApiDocumentsByDocumentIdCollaboratorsResponse, PostApiDocumentsByDocumentIdLinksData, PostApiDocumentsByDocumentIdLinksResponse, PostApiDocumentsByDocumentIdVersionsByVersionIdRestoreData, PostApiDocumentsByDocumentIdVersionsData, PostApiDocumentsByDocumentIdVersionsResponse, PostApiDocumentsByIdCompileData, PostApiDocumentsByIdCompileResponse, PostApiDocumentsByIdFilesByFileIdDuplicateData, PostApiDocumentsByIdFilesByFileIdDuplicateResponse, PostApiDocumentsByIdFilesByOldFileIdReplaceData, PostApiDocumentsByIdFilesByOldFileIdReplaceResponse, PostApiDocumentsByIdFilesData, PostApiDocumentsByIdFilesResponse, PostApiDocumentsByIdFoldersDeleteData, PostApiDocumentsByIdFoldersRenameData, PostApiDocumentsByIdSaveAsTemplateData, PostApiDocumentsByIdSaveAsTemplateResponse, PostApiDocumentsData, PostApiDocumentsResponse, PostApiJoinAnonymousByTokenData, PostApiJoinAnonymousByTokenResponse, PostApiJoinByTokenData, PostApiJoinByTokenResponse, PostApiWorkspacesByWorkspaceIdFoldersData, PostApiWorkspacesByWorkspaceIdFoldersResponse, PostApiWorkspacesByWorkspaceIdMembersData, PostApiWorkspacesByWorkspaceIdMembersResponse, PostApiWorkspacesData, PostApiWorkspacesResponse, PutApiDocumentsByDocumentIdCollaboratorsByUserIdData, PutApiDocumentsByDocumentIdCollaboratorsByUserIdResponse, PutApiDocumentsByIdData, PutApiDocumentsByIdResponse, PutApiDocumentsByIdStateData } from '../types.gen';
+import { deleteApiDocumentsByDocumentIdAnonymousLinksByLinkId, deleteApiDocumentsByDocumentIdCollaboratorsByUserId, deleteApiDocumentsByDocumentIdLinksByLinkId, deleteApiDocumentsByDocumentIdVersionsByVersionId, deleteApiDocumentsById, deleteApiDocumentsByIdFilesByFileId, deleteApiTemplatesById, deleteApiTemplatesByIdDraftByDraftId, deleteApiWorkspacesByWorkspaceId, deleteApiWorkspacesByWorkspaceIdFoldersByFolderId, deleteApiWorkspacesByWorkspaceIdMembersByUserId, get, getApiAuthMe, getApiDocuments, getApiDocumentsByDocumentIdAnonymousLinks, getApiDocumentsByDocumentIdCollaborators, getApiDocumentsByDocumentIdLinks, getApiDocumentsByDocumentIdVersions, getApiDocumentsByDocumentIdVersionsByVersionId, getApiDocumentsById, getApiDocumentsByIdActiveUsers, getApiDocumentsByIdExport, getApiDocumentsByIdFiles, getApiDocumentsByIdFilesByFileId, getApiDocumentsByIdState, getApiTemplates, getApiTemplatesById, getApiTemplatesCategories, getApiWorkspaces, getApiWorkspacesByWorkspaceId, getApiWorkspacesByWorkspaceIdFolders, getHealth, type Options, patchApiAuthMe, patchApiDocumentsByIdFilesByFileId, patchApiTemplatesById, patchApiWorkspacesByWorkspaceId, patchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocation, patchApiWorkspacesByWorkspaceIdFoldersByFolderId, postApiAuthChangeEmail, postApiAuthChangePassword, postApiAuthLogin, postApiAuthLogout, postApiAuthRegister, postApiDocuments, postApiDocumentsByDocumentIdAnonymousLinks, postApiDocumentsByDocumentIdCollaborators, postApiDocumentsByDocumentIdLinks, postApiDocumentsByDocumentIdVersions, postApiDocumentsByDocumentIdVersionsByVersionIdRestore, postApiDocumentsByIdCompile, postApiDocumentsByIdFiles, postApiDocumentsByIdFilesByFileIdDuplicate, postApiDocumentsByIdFilesByOldFileIdReplace, postApiDocumentsByIdFoldersDelete, postApiDocumentsByIdFoldersRename, postApiDocumentsByIdSaveAsTemplate, postApiJoinAnonymousByToken, postApiJoinByToken, postApiTemplatesByIdDraft, postApiWorkspaces, postApiWorkspacesByWorkspaceIdFolders, postApiWorkspacesByWorkspaceIdMembers, putApiDocumentsByDocumentIdCollaboratorsByUserId, putApiDocumentsById, putApiDocumentsByIdState, putApiTemplatesByIdDraftByDraftId } from '../sdk.gen';
+import type { DeleteApiDocumentsByDocumentIdAnonymousLinksByLinkIdData, DeleteApiDocumentsByDocumentIdCollaboratorsByUserIdData, DeleteApiDocumentsByDocumentIdLinksByLinkIdData, DeleteApiDocumentsByDocumentIdVersionsByVersionIdData, DeleteApiDocumentsByIdData, DeleteApiDocumentsByIdFilesByFileIdData, DeleteApiTemplatesByIdData, DeleteApiTemplatesByIdDraftByDraftIdData, DeleteApiTemplatesByIdDraftByDraftIdResponse, DeleteApiWorkspacesByWorkspaceIdData, DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdData, DeleteApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse, DeleteApiWorkspacesByWorkspaceIdMembersByUserIdData, DeleteApiWorkspacesByWorkspaceIdMembersByUserIdResponse, DeleteApiWorkspacesByWorkspaceIdResponse, GetApiAuthMeData, GetApiAuthMeResponse, GetApiDocumentsByDocumentIdAnonymousLinksData, GetApiDocumentsByDocumentIdAnonymousLinksResponse, GetApiDocumentsByDocumentIdCollaboratorsData, GetApiDocumentsByDocumentIdCollaboratorsResponse, GetApiDocumentsByDocumentIdLinksData, GetApiDocumentsByDocumentIdLinksResponse, GetApiDocumentsByDocumentIdVersionsByVersionIdData, GetApiDocumentsByDocumentIdVersionsByVersionIdResponse, GetApiDocumentsByDocumentIdVersionsData, GetApiDocumentsByDocumentIdVersionsResponse, GetApiDocumentsByIdActiveUsersData, GetApiDocumentsByIdActiveUsersResponse, GetApiDocumentsByIdData, GetApiDocumentsByIdExportData, GetApiDocumentsByIdExportResponse, GetApiDocumentsByIdFilesByFileIdData, GetApiDocumentsByIdFilesByFileIdResponse, GetApiDocumentsByIdFilesData, GetApiDocumentsByIdFilesResponse, GetApiDocumentsByIdResponse, GetApiDocumentsByIdStateData, GetApiDocumentsByIdStateResponse, GetApiDocumentsData, GetApiDocumentsResponse, GetApiTemplatesByIdData, GetApiTemplatesByIdResponse, GetApiTemplatesCategoriesData, GetApiTemplatesCategoriesResponse, GetApiTemplatesData, GetApiTemplatesResponse, GetApiWorkspacesByWorkspaceIdData, GetApiWorkspacesByWorkspaceIdFoldersData, GetApiWorkspacesByWorkspaceIdFoldersResponse, GetApiWorkspacesByWorkspaceIdResponse, GetApiWorkspacesData, GetApiWorkspacesResponse, GetData, GetHealthData, PatchApiAuthMeData, PatchApiAuthMeResponse, PatchApiDocumentsByIdFilesByFileIdData, PatchApiDocumentsByIdFilesByFileIdResponse, PatchApiTemplatesByIdData, PatchApiTemplatesByIdResponse, PatchApiWorkspacesByWorkspaceIdData, PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationData, PatchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocationResponse, PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdData, PatchApiWorkspacesByWorkspaceIdFoldersByFolderIdResponse, PatchApiWorkspacesByWorkspaceIdResponse, PostApiAuthChangeEmailData, PostApiAuthChangeEmailResponse, PostApiAuthChangePasswordData, PostApiAuthLoginData, PostApiAuthLoginResponse, PostApiAuthLogoutData, PostApiAuthRegisterData, PostApiAuthRegisterResponse, PostApiDocumentsByDocumentIdAnonymousLinksData, PostApiDocumentsByDocumentIdAnonymousLinksResponse, PostApiDocumentsByDocumentIdCollaboratorsData, PostApiDocumentsByDocumentIdCollaboratorsResponse, PostApiDocumentsByDocumentIdLinksData, PostApiDocumentsByDocumentIdLinksResponse, PostApiDocumentsByDocumentIdVersionsByVersionIdRestoreData, PostApiDocumentsByDocumentIdVersionsData, PostApiDocumentsByDocumentIdVersionsResponse, PostApiDocumentsByIdCompileData, PostApiDocumentsByIdCompileResponse, PostApiDocumentsByIdFilesByFileIdDuplicateData, PostApiDocumentsByIdFilesByFileIdDuplicateResponse, PostApiDocumentsByIdFilesByOldFileIdReplaceData, PostApiDocumentsByIdFilesByOldFileIdReplaceResponse, PostApiDocumentsByIdFilesData, PostApiDocumentsByIdFilesResponse, PostApiDocumentsByIdFoldersDeleteData, PostApiDocumentsByIdFoldersRenameData, PostApiDocumentsByIdSaveAsTemplateData, PostApiDocumentsByIdSaveAsTemplateResponse, PostApiDocumentsData, PostApiDocumentsResponse, PostApiJoinAnonymousByTokenData, PostApiJoinAnonymousByTokenResponse, PostApiJoinByTokenData, PostApiJoinByTokenResponse, PostApiTemplatesByIdDraftData, PostApiTemplatesByIdDraftResponse, PostApiWorkspacesByWorkspaceIdFoldersData, PostApiWorkspacesByWorkspaceIdFoldersResponse, PostApiWorkspacesByWorkspaceIdMembersData, PostApiWorkspacesByWorkspaceIdMembersResponse, PostApiWorkspacesData, PostApiWorkspacesResponse, PutApiDocumentsByDocumentIdCollaboratorsByUserIdData, PutApiDocumentsByDocumentIdCollaboratorsByUserIdResponse, PutApiDocumentsByIdData, PutApiDocumentsByIdResponse, PutApiDocumentsByIdStateData, PutApiTemplatesByIdDraftByDraftIdData, PutApiTemplatesByIdDraftByDraftIdResponse } from '../types.gen';
 
 export const postApiJoinAnonymousByTokenMutation = (options?: Partial<Options<PostApiJoinAnonymousByTokenData>>): UseMutationOptions<PostApiJoinAnonymousByTokenResponse, DefaultError, Options<PostApiJoinAnonymousByTokenData>> => {
     const mutationOptions: UseMutationOptions<PostApiJoinAnonymousByTokenResponse, DefaultError, Options<PostApiJoinAnonymousByTokenData>> = {
@@ -612,6 +612,20 @@ export const getOptions = (options?: Options<GetData>) => queryOptions<unknown, 
     queryKey: getQueryKey(options)
 });
 
+export const postApiDocumentsByIdSaveAsTemplateMutation = (options?: Partial<Options<PostApiDocumentsByIdSaveAsTemplateData>>): UseMutationOptions<PostApiDocumentsByIdSaveAsTemplateResponse, DefaultError, Options<PostApiDocumentsByIdSaveAsTemplateData>> => {
+    const mutationOptions: UseMutationOptions<PostApiDocumentsByIdSaveAsTemplateResponse, DefaultError, Options<PostApiDocumentsByIdSaveAsTemplateData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await postApiDocumentsByIdSaveAsTemplate({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const getApiTemplatesQueryKey = (options?: Options<GetApiTemplatesData>) => createQueryKey('getApiTemplates', options);
 
 export const getApiTemplatesOptions = (options?: Options<GetApiTemplatesData>) => queryOptions<GetApiTemplatesResponse, DefaultError, GetApiTemplatesResponse, ReturnType<typeof getApiTemplatesQueryKey>>({
@@ -625,6 +639,21 @@ export const getApiTemplatesOptions = (options?: Options<GetApiTemplatesData>) =
         return data;
     },
     queryKey: getApiTemplatesQueryKey(options)
+});
+
+export const getApiTemplatesCategoriesQueryKey = (options?: Options<GetApiTemplatesCategoriesData>) => createQueryKey('getApiTemplatesCategories', options);
+
+export const getApiTemplatesCategoriesOptions = (options?: Options<GetApiTemplatesCategoriesData>) => queryOptions<GetApiTemplatesCategoriesResponse, DefaultError, GetApiTemplatesCategoriesResponse, ReturnType<typeof getApiTemplatesCategoriesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getApiTemplatesCategories({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getApiTemplatesCategoriesQueryKey(options)
 });
 
 export const deleteApiTemplatesByIdMutation = (options?: Partial<Options<DeleteApiTemplatesByIdData>>): UseMutationOptions<unknown, DefaultError, Options<DeleteApiTemplatesByIdData>> => {
@@ -670,25 +699,38 @@ export const patchApiTemplatesByIdMutation = (options?: Partial<Options<PatchApi
     return mutationOptions;
 };
 
-export const getApiTemplatesCategoriesQueryKey = (options?: Options<GetApiTemplatesCategoriesData>) => createQueryKey('getApiTemplatesCategories', options);
-
-export const getApiTemplatesCategoriesOptions = (options?: Options<GetApiTemplatesCategoriesData>) => queryOptions<GetApiTemplatesCategoriesResponse, DefaultError, GetApiTemplatesCategoriesResponse, ReturnType<typeof getApiTemplatesCategoriesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getApiTemplatesCategories({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: getApiTemplatesCategoriesQueryKey(options)
-});
-
-export const postApiDocumentsByIdSaveAsTemplateMutation = (options?: Partial<Options<PostApiDocumentsByIdSaveAsTemplateData>>): UseMutationOptions<PostApiDocumentsByIdSaveAsTemplateResponse, DefaultError, Options<PostApiDocumentsByIdSaveAsTemplateData>> => {
-    const mutationOptions: UseMutationOptions<PostApiDocumentsByIdSaveAsTemplateResponse, DefaultError, Options<PostApiDocumentsByIdSaveAsTemplateData>> = {
+export const postApiTemplatesByIdDraftMutation = (options?: Partial<Options<PostApiTemplatesByIdDraftData>>): UseMutationOptions<PostApiTemplatesByIdDraftResponse, DefaultError, Options<PostApiTemplatesByIdDraftData>> => {
+    const mutationOptions: UseMutationOptions<PostApiTemplatesByIdDraftResponse, DefaultError, Options<PostApiTemplatesByIdDraftData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await postApiDocumentsByIdSaveAsTemplate({
+            const { data } = await postApiTemplatesByIdDraft({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const deleteApiTemplatesByIdDraftByDraftIdMutation = (options?: Partial<Options<DeleteApiTemplatesByIdDraftByDraftIdData>>): UseMutationOptions<DeleteApiTemplatesByIdDraftByDraftIdResponse, DefaultError, Options<DeleteApiTemplatesByIdDraftByDraftIdData>> => {
+    const mutationOptions: UseMutationOptions<DeleteApiTemplatesByIdDraftByDraftIdResponse, DefaultError, Options<DeleteApiTemplatesByIdDraftByDraftIdData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteApiTemplatesByIdDraftByDraftId({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const putApiTemplatesByIdDraftByDraftIdMutation = (options?: Partial<Options<PutApiTemplatesByIdDraftByDraftIdData>>): UseMutationOptions<PutApiTemplatesByIdDraftByDraftIdResponse, DefaultError, Options<PutApiTemplatesByIdDraftByDraftIdData>> => {
+    const mutationOptions: UseMutationOptions<PutApiTemplatesByIdDraftByDraftIdResponse, DefaultError, Options<PutApiTemplatesByIdDraftByDraftIdData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await putApiTemplatesByIdDraftByDraftId({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

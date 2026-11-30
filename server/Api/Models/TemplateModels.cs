@@ -9,6 +9,8 @@ public record TemplateFileResponse(
     int Size
 );
 
+public record TemplateDraftResponse(Guid Id, string Entrypoint);
+
 public record TemplateListResponse(
     Guid Id,
     string Slug,
@@ -18,7 +20,11 @@ public record TemplateListResponse(
     bool IsSystem,
     bool IsPublic,
     string? OwnerDisplayName,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    Guid? WorkspaceId,
+    string? WorkspaceName,
+    bool CanManage,
+    bool CanChangeScope
 );
 
 public record TemplateResponse(
@@ -32,7 +38,9 @@ public record TemplateResponse(
     string? OwnerDisplayName,
     DateTime CreatedAt,
     string Content,
-    List<TemplateFileResponse> Files
+    List<TemplateFileResponse> Files,
+    Guid? WorkspaceId = null,
+    string? WorkspaceName = null
 );
 
 public record SaveAsTemplateRequest(
@@ -49,7 +57,8 @@ public record SaveAsTemplateRequest(
     string Category,
     bool IsPublic,
     [property: Required(ErrorMessage = "File selection is required (use an empty list to include none).")]
-    List<Guid> FileIds
+    List<Guid> FileIds,
+    Guid? WorkspaceId = null
 );
 
 public record UpdateTemplateRequest(
@@ -60,7 +69,9 @@ public record UpdateTemplateRequest(
     string? Description,
     // No length validators — see SaveAsTemplateRequest.Category.
     string? Category,
-    bool? IsPublic
+    bool? IsPublic,
+    Guid? WorkspaceId = null,
+    bool ChangeWorkspace = false
 );
 
 /// Fixed set of categories accepted by the API. Keeps the taxonomy from

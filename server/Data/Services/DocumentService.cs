@@ -70,7 +70,7 @@ public class DocumentService(TexMexDbContext db)
     // template's content plus any collaborative template files, and binary template files are
     // copied as static DocumentFiles owned by the new user.
     public async Task<Document> CreateFromTemplateAsync(Guid ownerId, string? title, Template template,
-        Workspace? workspace = null, Guid? workspaceFolderId = null)
+        Workspace? workspace = null, Guid? workspaceFolderId = null, bool isTemplateDraft = false)
     {
         // Generate IDs client-side so the entrypoint file_id is known when we seed the Y.Doc.
         // Carry over the source doc's original entrypoint filename — falls back to "main.tex"
@@ -86,6 +86,8 @@ public class DocumentService(TexMexDbContext db)
             WorkspaceFolderId = workspaceFolderId,
             Title = title?.Trim() is { Length: > 0 } t ? t : "Untitled",
             Entrypoint = entrypointFilename,
+            TemplateDraftId = isTemplateDraft ? template.Id : null,
+            TemplateDraftRevision = isTemplateDraft ? template.Revision : null,
         };
         db.Documents.Add(document);
 
@@ -162,6 +164,16 @@ public class DocumentService(TexMexDbContext db)
 
     public async Task<(string? Role, bool IsWorkspaceMember)> GetRegisteredAccessAsync(Document document, Guid userId)
     {
+        if (document.TemplateDraftId is Guid templateId)
+        {
+            var canEditDraft = document.OwnerId == userId && await db.Templates.AnyAsync(t =>
+                t.Id == templateId && (t.Workspace == null
+                    ? t.OwnerId == userId
+                    : t.Workspace.OwnerId == userId ||
+                      (t.OwnerId == userId && t.Workspace.Members.Any(m => m.UserId == userId))));
+            return (canEditDraft ? "owner" : null, false);
+        }
+
         if (document.ManagingOwnerId == userId)
             return ("owner", document.WorkspaceId is not null);
         if (document.WorkspaceId is Guid workspaceId && await IsWorkspaceMemberAsync(workspaceId, userId))
@@ -175,6 +187,7 @@ public class DocumentService(TexMexDbContext db)
 
     public Task<List<DocumentListResponse>> GetUserDocumentsAsync(Guid userId) =>
         db.Documents
+            .Where(d => d.TemplateDraftId == null)
             .OrderByDescending(d => d.UpdatedAt)
             .Select(d => new
             {
@@ -495,6 +508,12 @@ public class DocumentService(TexMexDbContext db)
             doc => doc.Text(fileId.ToString()),
             (yText, txn) => yText?.String(txn) ?? string.Empty);
     }
+
+    public Task<Dictionary<Guid, string>> ReadCollaborativeContentsAsync(Guid documentId, IReadOnlyList<DocumentFile> files) =>
+        WithYDocReadAsync(
+            documentId,
+            doc => files.Where(f => f.IsCollaborative).Select(f => (f.Id, Text: doc.Text(f.Id.ToString()))).ToList(),
+            (entries, txn) => entries.ToDictionary(entry => entry.Id, entry => entry.Text?.String(txn) ?? string.Empty));
 
     // Reads live UTF-8 byte sizes for the collaborative files in `files` — ONLY if a Y.Doc
     // room is already loaded for this document. Cold rooms aren't rehydrated; their entry
@@ -1047,6 +1066,9 @@ public class DocumentService(TexMexDbContext db)
 
     // Result of an upload: the file row + whether it replaced an existing row (vs. created new).
     public record FileUpsertResult(DocumentFile File, bool WasReplaced);
+    public sealed class FileAlreadyExistsException() : Exception("A file with that path already exists.")
+    {
+    }
 
     // Creates a new file or replaces an existing one with the same active name. For collaborative
     // file types (whitelisted extensions), the bytes are decoded as UTF-8 and inserted into the
@@ -1059,7 +1081,7 @@ public class DocumentService(TexMexDbContext db)
     // would leave a phantom row pointing at a Y.Text that doesn't exist — downloads silently
     // return empty content with no error signalled.
     public async Task<FileUpsertResult> CreateOrReplaceFileAsync(
-        Guid documentId, string filename, string contentType, byte[] data, Guid uploadedBy)
+        Guid documentId, string filename, string contentType, byte[] data, Guid uploadedBy, bool createOnly = false)
     {
         // Reject content that doesn't match the filename's declared type before we touch any
         // state — protects every upload path uniformly (regular upload, cross-type replace,
@@ -1076,6 +1098,9 @@ public class DocumentService(TexMexDbContext db)
         var wasReplaced = existing is not null;
         if (existing is not null)
         {
+            if (createOnly)
+                throw new FileAlreadyExistsException();
+
             // Replace path: existing row's IsCollaborative is fixed at creation. We mutate the
             // Y.Text first (if collab), then update the DB row's metadata. Failure of either step
             // leaves the system observably consistent: either both updated or neither.

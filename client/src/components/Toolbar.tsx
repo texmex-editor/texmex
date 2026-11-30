@@ -18,6 +18,7 @@ interface ToolbarProps {
   user?: AuthResponse | null;
   role?: 'owner' | 'editor' | 'viewer';
   canManageCollaborators?: boolean;
+  showDocumentSharing?: boolean;
   onLogout?: () => Promise<void> | void;
   /**
    * Called when the user's display name or email is changed via the
@@ -41,6 +42,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   user,
   role,
   canManageCollaborators,
+  showDocumentSharing = true,
   onLogout,
   onUserUpdated,
   centerSlot,
@@ -96,11 +98,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         {status && <Badge className={statusVariant}>{status}</Badge>}
 
-        {docId.trim() && hasApiDocumentId && canManageCollaborators && (
+        {showDocumentSharing && docId.trim() && hasApiDocumentId && canManageCollaborators && (
           <CollaboratorManagementPanel docId={docId} />
         )}
 
-        {docId.trim() && hasApiDocumentId && !canManageCollaborators && (
+        {showDocumentSharing && docId.trim() && hasApiDocumentId && !canManageCollaborators && (
           <ShareDocumentButton docId={docId} canManageCollaborators={false} />
         )}
 

@@ -67,6 +67,9 @@ public static class AuthHelper
             if (role is not null)
                 return new DocumentAccessInfo(user, null, role, isWorkspaceMember);
 
+            if (document.TemplateDraftId is not null)
+                return new DocumentAccessInfo(user, null, null);
+
             // Logged-in user might have an anonymous access grant for this document
             var grant = await documentService.GetActiveGrantByUserAndDocumentAsync(user.Id, document.Id);
             if (grant is not null)
@@ -76,7 +79,9 @@ public static class AuthHelper
         }
 
         // Path 2: Anonymous grant cookie
-        var anonGrant = await GetAnonymousGrantAsync(context, documentService);
+        var anonGrant = document.TemplateDraftId is null
+            ? await GetAnonymousGrantAsync(context, documentService)
+            : null;
         if (anonGrant is not null && anonGrant.AccessLink.DocumentId == document.Id)
             return new DocumentAccessInfo(null, anonGrant, anonGrant.AccessLink.Permission);
 

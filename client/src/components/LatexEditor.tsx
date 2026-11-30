@@ -131,9 +131,10 @@ export const LatexEditor: React.FC<LatexEditorProps> = ({
     onSnippetDrop(snippet, event.clientX, event.clientY);
   };
 
+  const canInitialize = !collaborative || Boolean(activeFileId);
+
   useEffect(() => {
-    if (!containerRef.current) return;
-    if (collaborative && !activeFileId) return;
+    if (!containerRef.current || !canInitialize) return;
 
     // Clear any previous editor instance
     containerRef.current.innerHTML = '';
@@ -175,7 +176,7 @@ export const LatexEditor: React.FC<LatexEditorProps> = ({
       awarenessUsersChangeRef.current?.([], '');
       editorSetupRef.current = null;
     };
-  }, [docId, wsUrl, collaborative, isAnonymousSession]);
+  }, [docId, wsUrl, collaborative, isAnonymousSession, canInitialize]);
 
   useEffect(() => {
     editorSetupRef.current?.setReadOnly?.(Boolean(isReadOnly));

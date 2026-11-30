@@ -1,5 +1,5 @@
-import {putApiDocumentsByIdStateMutation} from '@/client/@tanstack/react-query.gen';
-import {getApiDocumentsByIdExport, putApiDocumentsByIdState} from '@/client/sdk.gen';
+import {getApiDocumentsByIdExport} from '@/client/sdk.gen';
+import {saveDocumentState} from '@/lib/documentState';
 import {createEditorService} from '@/lib/editorService';
 import {detectRequiredPackages} from '@/lib/latexPackages';
 import type {EditorSetup} from '@/utils/editor';
@@ -17,11 +17,9 @@ import {
   ZOOM_MIN,
   ZOOM_STEP,
 } from '@/utils/preview';
-import {useMutation} from '@tanstack/react-query';
 import type {MutableRefObject} from 'react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
-import * as Y from 'yjs';
 import {AUTOSAVE_DEBOUNCE_MS, DEBOUNCE_MS} from './constants';
 
 // Errors where retrying won't help — surface to the user and stop the loop.
@@ -161,36 +159,6 @@ export function useEditorCompileAutosave({
     return service.ensureLatexPackages(requiredPackages);
   }, [editorSetupRef, isMainTabActive]);
 
-  const autosaveMutation = useMutation({
-    ...putApiDocumentsByIdStateMutation(),
-    mutationFn: async (options: any) => {
-      const ydoc = editorSetupRef.current?.ydoc;
-      if (!ydoc) return;
-
-      const state = Y.encodeStateAsUpdate(ydoc);
-      const normalizedState = Uint8Array.from(state);
-      const stateBlob = new Blob([normalizedState], {
-        type: 'application/octet-stream',
-      });
-
-      await putApiDocumentsByIdState({
-        ...options,
-        bodySerializer: null,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          ...options.headers,
-        },
-        body: stateBlob,
-        throwOnError: true,
-      } as any);
-    },
-  });
-
-  const autosaveMutateAsyncRef = useRef(autosaveMutation.mutateAsync);
-  useEffect(() => {
-    autosaveMutateAsyncRef.current = autosaveMutation.mutateAsync;
-  }, [autosaveMutation.mutateAsync]);
-
   const runCompile = useCallback(async () => {
     const errorPanel = errorPanelRef.current;
     if (!editorSetupRef.current || !errorPanel) return;
@@ -253,7 +221,8 @@ export function useEditorCompileAutosave({
   }, [runCompile]);
 
   const persistAutosave = useCallback(async () => {
-    if (!hasApiDocumentId || !editorSetupRef.current?.ydoc || !canEdit) {
+    const ydoc = editorSetupRef.current?.ydoc;
+    if (!hasApiDocumentId || !ydoc || !canEdit) {
       return;
     }
 
@@ -267,9 +236,7 @@ export function useEditorCompileAutosave({
     setAutosaveStatus('Saving...');
 
     try {
-      await autosaveMutateAsyncRef.current({
-        path: { id: docId },
-      });
+      await saveDocumentState(docId, ydoc);
 
       const savedAt = new Date().toLocaleTimeString([], {
         hour: '2-digit',

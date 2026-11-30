@@ -34,7 +34,8 @@ public record DocumentResponse(
     string Role,
     string? AccessorDisplayName = null,
     Guid? WorkspaceId = null,
-    Guid? WorkspaceFolderId = null
+    Guid? WorkspaceFolderId = null,
+    Guid? TemplateDraftId = null
 );
 
 // Active user in a document room (connected via WebSocket)

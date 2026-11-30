@@ -82,6 +82,11 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
             e.Property(d => d.Title).HasColumnName("title").HasMaxLength(255).HasDefaultValue("Untitled");
             e.Property(d => d.OwnerId).HasColumnName("owner_id");
             e.Property(d => d.WorkspaceId).HasColumnName("workspace_id");
+            e.Property(d => d.TemplateDraftId).HasColumnName("template_draft_id");
+            e.Property(d => d.TemplateDraftRevision).HasColumnName("template_draft_revision");
+            e.HasOne<Template>().WithMany().HasForeignKey(d => d.TemplateDraftId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(d => new { d.OwnerId, d.TemplateDraftId }).IsUnique()
+                .HasFilter("template_draft_id IS NOT NULL");
             e.Property(d => d.WorkspaceFolderId).HasColumnName("workspace_folder_id");
             e.Property(d => d.Entrypoint).HasColumnName("entrypoint").HasMaxLength(255).HasDefaultValue("main.tex");
             e.Property(d => d.YjsState).HasColumnName("yjs_state");
@@ -301,7 +306,8 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
         // ── Templates ───────────────────────────────────────────────
         modelBuilder.Entity<Template>(e =>
         {
-            e.ToTable("templates");
+            e.ToTable("templates", table => table.HasCheckConstraint("CK_templates_workspace_scope",
+                "workspace_id IS NULL OR (owner_id IS NOT NULL AND NOT is_public)"));
             e.Property(t => t.Id).HasColumnName("id").HasDefaultValueSql("gen_random_uuid()");
             e.Property(t => t.Slug).HasColumnName("slug").HasMaxLength(100);
             e.Property(t => t.Title).HasColumnName("title").HasMaxLength(255);
@@ -309,8 +315,11 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
             e.Property(t => t.Category).HasColumnName("category").HasMaxLength(50);
             e.Property(t => t.Content).HasColumnName("content");
             e.Property(t => t.Thumbnail).HasColumnName("thumbnail");
-            e.Property(t => t.OwnerId).HasColumnName("owner_id");
-            e.Property(t => t.IsPublic).HasColumnName("is_public").HasDefaultValue(false);
+            e.Property(t => t.OwnerId).HasColumnName("owner_id").IsConcurrencyToken();
+            e.Property(t => t.WorkspaceId).HasColumnName("workspace_id").IsConcurrencyToken();
+            e.Property(t => t.Revision).HasColumnName("revision").IsConcurrencyToken();
+            e.HasOne(t => t.Workspace).WithMany().HasForeignKey(t => t.WorkspaceId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(t => t.IsPublic).HasColumnName("is_public").HasDefaultValue(false).IsConcurrencyToken();
             e.Property(t => t.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
             e.Property(t => t.EntrypointFilename).HasColumnName("entrypoint_filename").HasMaxLength(255);
 

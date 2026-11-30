@@ -1,307 +1,282 @@
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TexMex.Api.Auth;
 using TexMex.Api.Models;
 using TexMex.Data.Schemas;
 using TexMex.Data.Services;
+using TexMex.WebSockets;
 
 namespace TexMex.Api.Documents;
 
-// Templates — system presets and user-created reusable starting points for new documents.
-// All template endpoints require an authenticated user (no anonymous access).
 public static class TemplateEndpoints
 {
+    private const int MaxFileBytes = 10 * 1024 * 1024;
+    private const int MaxTemplateBytes = 50 * 1024 * 1024;
+
     public static void MapTemplateEndpoints(this WebApplication app)
     {
-        // GET /api/templates — list visible templates (system + own + public from others)
-        app.MapGet("/api/templates", async (string? category, TemplateService templateService, UserService userService, HttpContext context) =>
+        var group = app.MapGroup("/api/templates").WithTags("Templates");
+
+        group.MapGet("/", async (string? category, TemplateService templates, UserService users, HttpContext context) =>
         {
-            var user = await AuthHelper.GetCurrentUserAsync(context, userService);
-            if (user is null)
-                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+            var user = await AuthHelper.GetCurrentUserAsync(context, users);
+            if (user is null) return Unauthenticated();
 
-            var templates = await templateService.GetVisibleToUserAsync(user.Id, category);
+            return Results.Ok(await templates.GetVisibleToUserAsync(user.Id, category));
+        }).Produces<IEnumerable<TemplateListResponse>>().Produces(StatusCodes.Status401Unauthorized);
 
-            var response = templates.Select(t => new TemplateListResponse(
-                t.Id,
-                t.Slug,
-                t.Title,
-                t.Description,
-                t.Category,
-                IsSystem: t.OwnerId is null,
-                t.IsPublic,
-                t.Owner?.DisplayName,
-                t.CreatedAt
-            ));
+        group.MapGet("/categories", () => Results.Ok(TemplateCategories.Allowed))
+            .Produces<IReadOnlyList<string>>();
 
-            return Results.Ok(response);
-        }).WithTags("Templates")
-          .WithSummary("Lists templates visible to the current user (system + own + public).")
-          .Produces<IEnumerable<TemplateListResponse>>(StatusCodes.Status200OK)
-          .Produces(StatusCodes.Status401Unauthorized);
-
-        // GET /api/templates/{id} — full template detail including content + file metadata
-        app.MapGet("/api/templates/{id:guid}", async (Guid id, TemplateService templateService, UserService userService, HttpContext context) =>
+        group.MapGet("/{id:guid}", async (Guid id, TemplateService templates, UserService users, HttpContext context) =>
         {
-            var user = await AuthHelper.GetCurrentUserAsync(context, userService);
-            if (user is null)
-                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+            var user = await AuthHelper.GetCurrentUserAsync(context, users);
+            if (user is null) return Unauthenticated();
 
-            var template = await templateService.GetByIdAsync(id);
-            if (template is null)
-                return Results.Problem(detail: "Template not found", statusCode: 404);
+            var template = await templates.GetByIdAsync(id);
+            if (template is null || !TemplateService.CanUse(template, user.Id, await templates.GetWorkspaceOwnersAsync(user.Id)))
+                return NotFound();
 
-            // Visibility check — same rules as listing
-            var isVisible = template.OwnerId is null
-                || template.OwnerId == user.Id
-                || template.IsPublic;
-            if (!isVisible)
-                return Results.Problem(detail: "Template not found", statusCode: 404);
+            return Results.Ok(ToResponse(template));
+        }).Produces<TemplateResponse>()
+          .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status404NotFound);
 
-            var files = template.Files
-                .OrderBy(f => f.Filename)
-                .Select(f => new TemplateFileResponse(f.Id, f.Filename, f.ContentType, f.Data.Length))
-                .ToList();
-
-            return Results.Ok(new TemplateResponse(
-                template.Id,
-                template.Slug,
-                template.Title,
-                template.Description,
-                template.Category,
-                IsSystem: template.OwnerId is null,
-                template.IsPublic,
-                template.Owner?.DisplayName,
-                template.CreatedAt,
-                template.Content,
-                files
-            ));
-        }).WithTags("Templates")
-          .WithSummary("Gets a single template with content and file metadata.")
-          .Produces<TemplateResponse>(StatusCodes.Status200OK)
-          .Produces(StatusCodes.Status401Unauthorized)
-          .Produces(StatusCodes.Status404NotFound);
-
-        // DELETE /api/templates/{id} — owner only. System templates can't be deleted via API.
-        app.MapDelete("/api/templates/{id:guid}", async (Guid id, TemplateService templateService, UserService userService, HttpContext context) =>
+        var manage = group.MapGroup("/{id:guid}").AddEndpointFilter(async (invocation, next) =>
         {
-            var user = await AuthHelper.GetCurrentUserAsync(context, userService);
-            if (user is null)
-                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+            var context = invocation.HttpContext;
+            var templates = context.RequestServices.GetRequiredService<TemplateService>();
+            var user = await AuthHelper.GetCurrentUserAsync(context, context.RequestServices.GetRequiredService<UserService>());
+            if (user is null) return Unauthenticated();
 
-            var template = await templateService.GetByIdAsync(id);
-            if (template is null)
-                return Results.Problem(detail: "Template not found", statusCode: 404);
+            var id = Guid.Parse(context.Request.RouteValues["id"]!.ToString()!);
+            var template = await templates.GetByIdAsync(id);
+            if (template is null) return NotFound();
 
-            // Only the owner can delete. System templates have OwnerId NULL — never deletable here.
-            if (template.OwnerId != user.Id)
-                return Results.Problem(detail: "Forbidden", statusCode: 403);
+            var workspaceOwners = await templates.GetWorkspaceOwnersAsync(user.Id);
+            if (template.WorkspaceId is not null && !TemplateService.CanUse(template, user.Id, workspaceOwners))
+                return NotFound();
+            if (!TemplateService.CanManage(template, user.Id, workspaceOwners))
+                return Forbidden();
 
-            await templateService.DeleteAsync(template);
+            context.Features.Set(new TemplateAccess(template, user.Id, workspaceOwners));
+            try
+            {
+                return await next(invocation);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Problem(detail: "The template changed. Refresh and try again.", statusCode: 409);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.UniqueViolation })
+            {
+                return Results.Problem(detail: "The template, workspace, or draft changed. Try again.", statusCode: 409);
+            }
+        });
+
+        manage.MapDelete("/", async (Guid id, TemplateService templates, HttpContext context) =>
+        {
+            var template = context.Features.Get<TemplateAccess>()!.Template;
+            var connectedDrafts = await templates.GetConnectedDraftOwnersAsync(id);
+            await templates.DeleteAsync(template);
+            await Task.WhenAll(connectedDrafts.Select(d => YjsRelayMiddleware.DisconnectClient(d.Id, d.OwnerId)));
             return Results.Ok(new { message = "Template deleted" });
-        }).WithTags("Templates")
-          .WithSummary("Deletes a user-owned template.")
-          .Produces(StatusCodes.Status200OK)
-          .Produces(StatusCodes.Status401Unauthorized)
-          .Produces(StatusCodes.Status403Forbidden)
-          .Produces(StatusCodes.Status404NotFound);
+        }).Produces(StatusCodes.Status200OK)
+          .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status403Forbidden)
+          .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
-        // GET /api/templates/categories — the fixed allowlist the FE renders as a dropdown.
-        // No auth required; the list is a static set, harmless to expose.
-        app.MapGet("/api/templates/categories", () =>
-            Results.Ok(TexMex.Api.Models.TemplateCategories.Allowed))
-          .WithTags("Templates")
-          .WithSummary("Lists the allowed template category slugs.")
-          .Produces<IReadOnlyList<string>>(StatusCodes.Status200OK);
-
-        // PATCH /api/templates/{id} — owner-only edit of title/description/category/isPublic.
-        // System templates (OwnerId == null) are not editable through this endpoint.
-        app.MapPatch("/api/templates/{id:guid}", async (
-            Guid id,
-            TexMex.Api.Models.UpdateTemplateRequest request,
-            TemplateService templateService,
-            UserService userService,
-            HttpContext context) =>
+        manage.MapPatch("/", async (Guid id, UpdateTemplateRequest request, TemplateService templates, HttpContext context) =>
         {
-            var user = await AuthHelper.GetCurrentUserAsync(context, userService);
-            if (user is null)
-                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+            var (template, userId, workspaceOwners) = context.Features.Get<TemplateAccess>()!;
+            if (request.Category is not null && !TemplateCategories.IsAllowed(request.Category))
+                return InvalidCategory(request.Category);
+            if (request.Title is not null && string.IsNullOrWhiteSpace(request.Title))
+                return Results.Problem(detail: "Title is required.", statusCode: 400);
 
-            var template = await templateService.GetByIdAsync(id);
-            if (template is null)
-                return Results.Problem(detail: "Template not found", statusCode: 404);
+            var workspaceId = request.ChangeWorkspace || request.WorkspaceId is not null
+                ? request.WorkspaceId : template.WorkspaceId;
+            var isPublic = request.IsPublic ?? (workspaceId is null && template.IsPublic);
+            if (workspaceId is not null && isPublic)
+                return Results.Problem(detail: "Workspace templates are visible to workspace members.", statusCode: 400);
+            if ((workspaceId != template.WorkspaceId || isPublic != template.IsPublic) &&
+                !TemplateService.CanChangeScope(template, userId, workspaceOwners))
+                return Forbidden();
+            if (workspaceId is Guid destination && !workspaceOwners.ContainsKey(destination))
+                return Results.Problem(detail: "Workspace not found", statusCode: 404);
 
-            if (template.OwnerId != user.Id)
-                return Results.Problem(detail: "Forbidden", statusCode: 403);
+            var workspaceChanged = workspaceId != template.WorkspaceId;
+            var updated = await templates.UpdateUserTemplateAsync(template, request, userId, workspaceId, isPublic);
+            if (workspaceChanged)
+            {
+                var connectedDrafts = await templates.GetConnectedDraftOwnersAsync(id);
+                foreach (var draft in connectedDrafts)
+                {
+                    var draftWorkspaces = await templates.GetWorkspaceOwnersAsync(draft.OwnerId);
+                    if (!TemplateService.CanManage(updated, draft.OwnerId, draftWorkspaces))
+                        await YjsRelayMiddleware.DisconnectClient(draft.Id, draft.OwnerId);
+                }
+            }
+            return Results.Ok(TemplateService.ToListResponse(updated, userId, workspaceOwners));
+        }).Produces<TemplateListResponse>()
+          .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+          .Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
-            if (request.Category is not null &&
-                !TexMex.Api.Models.TemplateCategories.IsAllowed(request.Category))
-                return Results.Problem(
-                    detail: $"Unknown category '{request.Category}'. Allowed: {string.Join(", ", TexMex.Api.Models.TemplateCategories.Allowed)}.",
-                    statusCode: 400);
+        manage.MapPost("/draft", async (Guid id, TemplateService templates, DocumentService documents, HttpContext context) =>
+        {
+            var (template, userId, _) = context.Features.Get<TemplateAccess>()!;
+            var draft = await templates.GetDraftAsync(id, userId);
+            if (draft is null)
+                draft = await documents.CreateFromTemplateAsync(userId, template.Title, template, isTemplateDraft: true);
+            else if (draft.Title != template.Title)
+            {
+                draft.Title = template.Title;
+                await documents.UpdateAsync(draft);
+            }
+            return Results.Ok(new TemplateDraftResponse(draft.Id, draft.Entrypoint));
+        }).Produces<TemplateDraftResponse>()
+          .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status403Forbidden)
+          .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
-            var updated = await templateService.UpdateUserTemplateAsync(template, request);
+        manage.MapPut("/draft/{draftId:guid}", async (Guid id, Guid draftId, TemplateService templates, DocumentService documents, HttpContext context) =>
+        {
+            var (template, userId, _) = context.Features.Get<TemplateAccess>()!;
+            var draft = await templates.GetDraftAsync(id, userId);
+            if (draft is null || draft.Id != draftId)
+                return Results.Problem(detail: "Template draft not found", statusCode: 404);
+            if (draft.TemplateDraftRevision != template.Revision)
+                return Results.Problem(detail: "This template has a newer published version. Discard your draft to start from the latest version.", statusCode: 409);
 
-            return Results.Ok(new TexMex.Api.Models.TemplateListResponse(
-                updated.Id, updated.Slug, updated.Title, updated.Description, updated.Category,
-                updated.OwnerId is null, updated.IsPublic, updated.Owner?.DisplayName, updated.CreatedAt
-            ));
-        }).WithTags("Templates")
-          .WithSummary("Updates a user-owned template's title, description, category, or visibility.")
-          .Produces<TexMex.Api.Models.TemplateListResponse>(StatusCodes.Status200OK)
-          .Produces(StatusCodes.Status400BadRequest)
-          .Produces(StatusCodes.Status401Unauthorized)
-          .Produces(StatusCodes.Status403Forbidden)
-          .Produces(StatusCodes.Status404NotFound);
+            var (snapshot, error) = await ReadSnapshotAsync(documents, draft, selectedIds: null);
+            if (error is not null) return error;
 
-        // POST /api/documents/{id}/save-as-template — turn an existing document into a user template
+            await templates.PublishDraftAsync(template, draft, snapshot!.Content, snapshot.Files);
+            return Results.NoContent();
+        }).Produces(StatusCodes.Status204NoContent)
+          .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+          .Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict)
+          .Produces(StatusCodes.Status413PayloadTooLarge).Produces(StatusCodes.Status422UnprocessableEntity);
+
+        manage.MapDelete("/draft/{draftId:guid}", async (Guid id, Guid draftId, TemplateService templates, DocumentService documents, HttpContext context) =>
+        {
+            var (_, userId, _) = context.Features.Get<TemplateAccess>()!;
+            var draft = await templates.GetDraftAsync(id, userId);
+            if (draft is null || draft.Id != draftId)
+                return Results.Problem(detail: "Template draft not found", statusCode: 404);
+            await documents.DeleteAsync(draft);
+            await YjsRelayMiddleware.DisconnectClient(draft.Id, userId);
+            return Results.NoContent();
+        }).Produces(StatusCodes.Status204NoContent)
+          .Produces(StatusCodes.Status401Unauthorized).Produces(StatusCodes.Status403Forbidden)
+          .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+
         app.MapPost("/api/documents/{id:guid}/save-as-template", async (
-            Guid id,
-            SaveAsTemplateRequest request,
-            DocumentService documentService,
-            TemplateService templateService,
-            UserService userService,
-            HttpContext context) =>
+            Guid id, SaveAsTemplateRequest request, DocumentService documents, TemplateService templates,
+            UserService users, HttpContext context) =>
         {
-            var user = await AuthHelper.GetCurrentUserAsync(context, userService);
-            if (user is null)
-                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+            var user = await AuthHelper.GetCurrentUserAsync(context, users);
+            if (user is null) return Unauthenticated();
 
-            var document = await documentService.GetByIdAsync(id);
-            if (document is null)
-                return Results.Problem(detail: "Document not found", statusCode: 404);
+            var document = await documents.GetByIdAsync(id);
+            if (document is null) return Results.Problem(detail: "Document not found", statusCode: 404);
+            var (role, _) = await documents.GetRegisteredAccessAsync(document, user.Id);
+            if (role is not ("owner" or "editor")) return Forbidden();
 
-            // Must be at least an editor on the source document to save it as a template
-            var (role, _) = await documentService.GetRegisteredAccessAsync(document, user.Id);
-            if (role is not ("owner" or "editor"))
-                return Results.Problem(detail: "Forbidden", statusCode: 403);
+            if (!TemplateCategories.IsAllowed(request.Category)) return InvalidCategory(request.Category);
+            if (string.IsNullOrWhiteSpace(request.Title))
+                return Results.Problem(detail: "Title is required.", statusCode: 400);
 
-            if (!TexMex.Api.Models.TemplateCategories.IsAllowed(request.Category))
-                return Results.Problem(
-                    detail: $"Unknown category '{request.Category}'. Allowed: {string.Join(", ", TexMex.Api.Models.TemplateCategories.Allowed)}.",
-                    statusCode: 400);
-
-            // Find the entrypoint file. Its current Y.Text content becomes Template.Content.
-            var allFiles = await documentService.GetFilesAsync(id);
-            var entrypointFile = allFiles.FirstOrDefault(f => f.Filename == document.Entrypoint && f.IsCollaborative);
-            if (entrypointFile is null)
-                return Results.Problem(detail: $"Entrypoint '{document.Entrypoint}' not found as a collaborative file", statusCode: 422);
-
-            var content = await documentService.GetCollaborativeContentAsync(id, entrypointFile.Id);
-            if (string.IsNullOrWhiteSpace(content))
-                return Results.Problem(detail: "Document has no content to save as a template", statusCode: 422);
-
-            // Only include the files the caller explicitly picked. Scope to this document
-            // so the request can't be used to leak files from other documents.
-            var selectedFiles = await documentService.GetFilesByIdsAsync(id, request.FileIds);
-            if (selectedFiles.Count != request.FileIds.Count)
-                return Results.Problem(detail: "One or more file IDs do not belong to this document", statusCode: 400);
-
-            // Reject upfront if a non-entrypoint file shares the source doc's entrypoint
-            // filename — that's the name CreateFromTemplateAsync will use for the new doc's
-            // entrypoint file too, so a template file with the same name would collide on the
-            // partial unique index when instantiated. (In practice this only triggers in the
-            // exotic case where two files share a name across collab/static categories.)
-            var collidingFile = selectedFiles.FirstOrDefault(f =>
-                f.Id != entrypointFile.Id &&
-                string.Equals(f.Filename, document.Entrypoint, StringComparison.Ordinal));
-            if (collidingFile is not null)
+            if (request.WorkspaceId is Guid workspaceId)
             {
-                return Results.Problem(
-                    detail: $"File '{collidingFile.Filename}' has the same name as the document's entrypoint. " +
-                            "Rename or exclude it before saving as a template.",
-                    statusCode: 400);
+                if (request.IsPublic)
+                    return Results.Problem(detail: "Workspace templates are visible to workspace members.", statusCode: 400);
+                if (!(await templates.GetWorkspaceOwnersAsync(user.Id)).ContainsKey(workspaceId))
+                    return Results.Problem(detail: "Workspace not found", statusCode: 404);
             }
 
-            // The entrypoint goes into Template.Content, not into the files list — exclude it if selected.
-            // For collab files: extract content from Y.Doc, store as UTF-8 bytes in TemplateFile.Data.
-            // For static files: copy Data directly.
-            var fileTuples = new List<(string filename, string contentType, byte[] data)>();
-            foreach (var f in selectedFiles)
-            {
-                if (f.Id == entrypointFile.Id) continue;
-
-                byte[] bytes;
-                if (f.IsCollaborative)
-                {
-                    var text = await documentService.GetCollaborativeContentAsync(id, f.Id);
-                    bytes = System.Text.Encoding.UTF8.GetBytes(text);
-                }
-                else
-                {
-                    bytes = f.Data ?? Array.Empty<byte>();
-                }
-                fileTuples.Add((f.Filename, f.ContentType, bytes));
-            }
-
-            // Size caps — per-file 10 MB matches the regular file-upload cap (FileEndpoints.cs);
-            // total 50 MB protects against pathological templates that would bloat the DB row
-            // and cost everyone instantiating from them. Check entrypoint content first since
-            // it's the most likely overflow vector for prose-heavy projects.
-            const int MaxPerFileBytes = 10 * 1024 * 1024;
-            const int MaxTotalBytes = 50 * 1024 * 1024;
-            var contentBytes = System.Text.Encoding.UTF8.GetByteCount(content);
-            if (contentBytes > MaxPerFileBytes)
-                return Results.Problem(
-                    detail: $"Entrypoint file is too large for a template (max {MaxPerFileBytes / 1024 / 1024} MB).",
-                    statusCode: 413);
-            var oversizeFile = fileTuples.FirstOrDefault(t => t.data.Length > MaxPerFileBytes);
-            if (oversizeFile.filename is not null)
-                return Results.Problem(
-                    detail: $"File '{oversizeFile.filename}' is too large for a template (max {MaxPerFileBytes / 1024 / 1024} MB).",
-                    statusCode: 413);
-            var totalBytes = contentBytes + fileTuples.Sum(t => (long)t.data.Length);
-            if (totalBytes > MaxTotalBytes)
-                return Results.Problem(
-                    detail: $"Template total size {totalBytes / 1024 / 1024} MB exceeds the {MaxTotalBytes / 1024 / 1024} MB limit. Deselect some files.",
-                    statusCode: 413);
+            var (snapshot, error) = await ReadSnapshotAsync(documents, document, request.FileIds);
+            if (error is not null) return error;
 
             Template template;
             try
             {
-                template = await templateService.CreateUserTemplateAsync(
-                    ownerId: user.Id,
-                    title: request.Title,
-                    description: request.Description,
-                    category: request.Category,
-                    isPublic: request.IsPublic,
-                    content: content,
-                    entrypointFilename: document.Entrypoint,
-                    files: fileTuples);
+                template = await templates.CreateUserTemplateAsync(user.Id, request.Title, request.Description,
+                    request.Category, request.IsPublic, snapshot!.Content, document.Entrypoint, snapshot.Files, request.WorkspaceId);
             }
-            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
-                when (ex.InnerException is Npgsql.PostgresException pg && pg.SqlState == "23505")
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.UniqueViolation })
             {
-                // Two concurrent save-as-template requests with the same title both passed the
-                // check-then-act slug-uniqueness loop and the second insert hit idx_templates_slug.
-                // Mirror the upload endpoint's 409+retry pattern instead of surfacing 500.
-                return Results.Problem(detail: "Template slug collision — please retry.", statusCode: 409);
+                return Results.Problem(detail: "The workspace or template changed. Try again.", statusCode: 409);
             }
 
-            var fileResponses = template.Files
-                .OrderBy(f => f.Filename)
-                .Select(f => new TemplateFileResponse(f.Id, f.Filename, f.ContentType, f.Data.Length))
-                .ToList();
-
-            return Results.Created($"/api/templates/{template.Id}", new TemplateResponse(
-                template.Id,
-                template.Slug,
-                template.Title,
-                template.Description,
-                template.Category,
-                IsSystem: false,
-                template.IsPublic,
-                template.Owner?.DisplayName,
-                template.CreatedAt,
-                template.Content,
-                fileResponses
-            ));
-        }).WithTags("Templates")
-          .WithSummary("Saves an existing document (with selected files) as a new user template.")
-          .Produces<TemplateResponse>(StatusCodes.Status201Created)
-          .Produces(StatusCodes.Status400BadRequest)
-          .Produces(StatusCodes.Status401Unauthorized)
-          .Produces(StatusCodes.Status403Forbidden)
-          .Produces(StatusCodes.Status404NotFound)
-          .Produces(StatusCodes.Status413PayloadTooLarge)
-          .Produces(StatusCodes.Status422UnprocessableEntity);
+            return Results.Created($"/api/templates/{template.Id}", ToResponse(template));
+        }).WithTags("Templates").Produces<TemplateResponse>(StatusCodes.Status201Created)
+          .Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status401Unauthorized)
+          .Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict)
+          .Produces(StatusCodes.Status413PayloadTooLarge).Produces(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private record TemplateAccess(Template Template, Guid UserId, IReadOnlyDictionary<Guid, Guid> WorkspaceOwners);
+
+    private record TemplateSnapshot(string Content, List<(string filename, string contentType, byte[] data)> Files);
+
+    private static async Task<(TemplateSnapshot? Snapshot, IResult? Error)> ReadSnapshotAsync(
+        DocumentService documents, Document document, List<Guid>? selectedIds)
+    {
+        var allFiles = await documents.GetFilesAsync(document.Id);
+        var entrypoint = allFiles.FirstOrDefault(f => f.Filename == document.Entrypoint && f.IsCollaborative);
+        if (entrypoint is null)
+            return (null, Results.Problem(detail: $"Entrypoint '{document.Entrypoint}' not found as a collaborative file", statusCode: 422));
+
+        var fileIds = selectedIds ?? allFiles.Select(f => f.Id).ToList();
+        var files = await documents.GetFilesByIdsAsync(document.Id, fileIds);
+        if (files.Count != fileIds.Count)
+            return (null, Results.Problem(detail: "One or more file IDs do not belong to this document", statusCode: 400));
+
+        var attachments = files.Where(f => f.Id != entrypoint.Id).ToList();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { document.Entrypoint };
+        foreach (var file in attachments)
+        {
+            if (!seen.Add(file.Filename))
+                return (null, Results.Problem(detail: $"Filename '{file.Filename}' occurs more than once. Rename or exclude one copy.", statusCode: 400));
+        }
+
+        var text = await documents.ReadCollaborativeContentsAsync(document.Id, [entrypoint, .. attachments]);
+        var content = text[entrypoint.Id];
+        if (string.IsNullOrWhiteSpace(content))
+            return (null, Results.Problem(detail: "Document has no content to save as a template", statusCode: 422));
+
+        long totalBytes = Encoding.UTF8.GetByteCount(content);
+        if (totalBytes > MaxFileBytes)
+            return (null, Results.Problem(detail: "Entrypoint file exceeds the 10 MB template file limit.", statusCode: 413));
+
+        var snapshot = new TemplateSnapshot(content, []);
+        foreach (var file in attachments)
+        {
+            var data = file.IsCollaborative ? Encoding.UTF8.GetBytes(text[file.Id]) : file.Data ?? [];
+            if (data.Length > MaxFileBytes)
+                return (null, Results.Problem(detail: $"File '{file.Filename}' exceeds the 10 MB template file limit.", statusCode: 413));
+
+            totalBytes += data.Length;
+            if (totalBytes > MaxTemplateBytes)
+                return (null, Results.Problem(detail: "The template exceeds the 50 MB total size limit.", statusCode: 413));
+
+            snapshot.Files.Add((file.Filename, file.ContentType, data));
+        }
+        return (snapshot, null);
+    }
+
+    private static TemplateResponse ToResponse(Template template) =>
+        new(template.Id, template.Slug, template.Title, template.Description, template.Category, template.OwnerId is null,
+            template.IsPublic, template.Owner?.DisplayName, template.CreatedAt, template.Content,
+            template.Files.OrderBy(f => f.Filename)
+                .Select(f => new TemplateFileResponse(f.Id, f.Filename, f.ContentType, f.Data.Length)).ToList(),
+            template.WorkspaceId, template.Workspace?.Name);
+
+    private static IResult InvalidCategory(string? category) =>
+        Results.Problem(detail: $"Unknown category '{category}'. Allowed: {string.Join(", ", TemplateCategories.Allowed)}.", statusCode: 400);
+
+    private static IResult Unauthenticated() => Results.Problem(detail: "Not authenticated", statusCode: 401);
+    private static IResult Forbidden() => Results.Problem(detail: "Forbidden", statusCode: 403);
+    private static IResult NotFound() => Results.Problem(detail: "Template not found", statusCode: 404);
 }

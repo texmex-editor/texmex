@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Building2, ChevronRight, Ellipsis, FilePlus, FileText, Folder, FolderPlus, Plus, Users } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronRight, Ellipsis, FilePlus, FileText, Folder, FolderPlus, LayoutTemplate, Plus, Users } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   deleteApiDocumentsById, deleteApiWorkspacesByWorkspaceId, deleteApiWorkspacesByWorkspaceIdFoldersByFolderId,
@@ -10,6 +10,7 @@ import {
 } from '@/client';
 import { getApiDocumentsByIdQueryKey, getApiDocumentsQueryKey } from '@/client/@tanstack/react-query.gen';
 import { NewDocumentDialog } from '@/components/NewDocumentDialog';
+import { TemplateLibrary } from '@/components/TemplateLibrary';
 import { Toolbar } from '@/components/Toolbar';
 import { WorkspaceActionDialog, type WorkspaceAction } from '@/components/WorkspaceActionDialog';
 import { Button } from '@/components/ui/button';
@@ -196,6 +197,7 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
       <Tabs defaultValue="documents">
         <TabsList>
           <TabsTrigger value="documents"><FileText /> Documents</TabsTrigger>
+          <TabsTrigger value="templates"><LayoutTemplate /> Templates</TabsTrigger>
           <TabsTrigger value="members"><Users /> Members</TabsTrigger>
         </TabsList>
 
@@ -256,6 +258,10 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
               </li>
             ))}
           </ul>
+        </TabsContent>
+
+        <TabsContent value="templates" className="pt-3">
+          <TemplateLibrary user={user} workspaceId={workspaceId} />
         </TabsContent>
 
         <TabsContent value="members" className="space-y-4 pt-3">

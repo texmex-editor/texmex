@@ -46,11 +46,7 @@ public static class DocumentEndpoints
                 if (template is null)
                     return Results.Problem(detail: "Template not found", statusCode: 404);
 
-                // Visibility check — same rules as the templates listing endpoint
-                var isVisible = template.OwnerId is null
-                    || template.OwnerId == user.Id
-                    || template.IsPublic;
-                if (!isVisible)
+                if (!TemplateService.CanUse(template, user.Id, await templateService.GetWorkspaceOwnersAsync(user.Id)))
                     return Results.Problem(detail: "Template not found", statusCode: 404);
             }
 
@@ -219,5 +215,6 @@ public static class DocumentEndpoints
     private static DocumentResponse ToResponse(Document document, string role, bool isWorkspaceMember, string? accessorDisplayName = null) =>
         new(document.Id, document.Title, document.ManagingOwner.DisplayName, document.Entrypoint,
             document.CreatedAt, document.UpdatedAt, role, accessorDisplayName,
-            isWorkspaceMember ? document.WorkspaceId : null, isWorkspaceMember ? document.WorkspaceFolderId : null);
+            isWorkspaceMember ? document.WorkspaceId : null, isWorkspaceMember ? document.WorkspaceFolderId : null,
+            role == "owner" ? document.TemplateDraftId : null);
 }

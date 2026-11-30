@@ -23,6 +23,7 @@ import { Loader2, Save } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/utils/apiError';
+import { TemplateWorkspaceSelect } from '@/components/TemplateWorkspaceSelect';
 import {
   TEMPLATE_CATEGORIES,
   formatCategoryLabel,
@@ -32,6 +33,8 @@ type SaveAsTemplateDialogProps = {
   docId: string;
   hasApiDocumentId: boolean;
   canSaveTemplate: boolean;
+  account?: string;
+  defaultWorkspaceId?: string | null;
   /**
    * Custom trigger element to replace the default button. Useful when the
    * dialog opens from a dropdown menu item rather than a standalone button.
@@ -80,6 +83,8 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
   docId,
   hasApiDocumentId,
   canSaveTemplate,
+  account,
+  defaultWorkspaceId,
   trigger,
   open: controlledOpen,
   onOpenChange,
@@ -99,6 +104,7 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('article');
   const [isPublic, setIsPublic] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState(defaultWorkspaceId ?? '');
   const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
 
   const filesQuery = useQuery({
@@ -128,9 +134,10 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
       setDescription('');
       setCategory('article');
       setIsPublic(false);
+      setWorkspaceId(defaultWorkspaceId ?? '');
       setSelectedFileIds([]);
     }
-  }, [open]);
+  }, [defaultWorkspaceId, open]);
 
   const files = filesQuery.data ?? [];
 
@@ -175,7 +182,8 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
           title: title.trim(),
           description: description.trim() || null,
           category: category.trim(),
-          isPublic,
+          isPublic: !workspaceId && isPublic,
+          workspaceId: workspaceId || null,
           fileIds: selectedFileIds,
         },
       });
@@ -199,7 +207,7 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
       }
 
       if (status === 404) {
-        toast.error('Document not found. Refresh the page and try again.');
+        toast.error(message ?? 'Could not find the document or workspace.');
         return;
       }
 
@@ -281,7 +289,17 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
                 ))}
               </select>
             </div>
+            <TemplateWorkspaceSelect
+              account={account}
+              value={workspaceId}
+              onChange={value => {
+                setWorkspaceId(value);
+                setIsPublic(false);
+              }}
+            />
+          </div>
 
+          {!workspaceId && (
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Visibility
@@ -296,7 +314,7 @@ export const SaveAsTemplateDialog: React.FC<SaveAsTemplateDialogProps> = ({
                 Make template public
               </label>
             </div>
-          </div>
+          )}
 
           <Separator />
 

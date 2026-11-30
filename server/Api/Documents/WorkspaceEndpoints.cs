@@ -103,7 +103,7 @@ public static class WorkspaceEndpoints
         ownerGroup.MapDelete("/", async (Guid workspaceId, TexMexDbContext db, HttpContext context) =>
         {
             db.Workspaces.Remove(context.Features.Get<WorkspaceAccess>()!.Workspace);
-            return await SaveAsync(db, Results.NoContent(), "Remove the workspace's documents and folders first.");
+            return await SaveAsync(db, Results.NoContent(), "Remove the workspace's documents, folders, and templates first.");
         }).Produces(StatusCodes.Status204NoContent);
 
         ownerGroup.MapPost("/members", async (Guid workspaceId, WorkspaceMemberRequest request, TexMexDbContext db,
@@ -129,7 +129,9 @@ public static class WorkspaceEndpoints
                 return Results.Problem(detail: "Workspace member not found", statusCode: 404);
 
             var activeIds = YjsRelayMiddleware.Rooms.Keys.Select(Guid.Parse).ToArray();
-            var documents = await db.Documents.Where(d => d.WorkspaceId == workspaceId && activeIds.Contains(d.Id))
+            var templates = db.Templates.Where(t => t.WorkspaceId == workspaceId).Select(t => t.Id);
+            var documents = await db.Documents.Where(d => activeIds.Contains(d.Id) &&
+                (d.WorkspaceId == workspaceId || (d.OwnerId == userId && d.TemplateDraftId.HasValue && templates.Contains(d.TemplateDraftId.Value))))
                 .Select(d => d.Id).ToListAsync();
             await Task.WhenAll(documents.Select(id => YjsRelayMiddleware.DisconnectClient(id, userId)));
             return Results.NoContent();

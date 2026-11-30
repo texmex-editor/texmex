@@ -1,5 +1,6 @@
 import { FormulaEditDialog } from '@/components/FormulaEditDialog';
-import { toWorkspacePath } from '@/lib/workspaces';
+import { toWorkspacePath, workspaceScope } from '@/lib/workspaces';
+import { TemplateDraftActions } from '@/components/TemplateDraftActions';
 import { PasteImageDialog } from '@/components/PasteImageDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -131,6 +132,7 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
   } = useEditorCoordinator({ user });
 
   const workspaceId = documentQuery.data?.workspaceId;
+  const templateDraftId = documentQuery.data?.templateDraftId;
   const canManageDocument = isOwner || Boolean(workspaceId && !isViewer);
 
   return (
@@ -143,17 +145,26 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
         user={user}
         role={effectiveRole}
         canManageCollaborators={isOwner}
+        showDocumentSharing={!templateDraftId}
         workspaceHref={workspaceId ? toWorkspacePath(workspaceId, documentQuery.data?.workspaceFolderId) : undefined}
         onLogout={onLogout}
         onUserUpdated={onUserUpdated}
         centerSlot={
-          hasApiDocumentId ? (
+          templateDraftId ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="hidden min-w-0 truncate text-sm font-medium sm:block">{documentTitle}</span>
+              <TemplateDraftActions templateId={templateDraftId} documentId={docId}
+                document={isLoadingInitialState ? null : editorSetup?.ydoc ?? null} />
+            </div>
+          ) : hasApiDocumentId ? (
             <DocumentTitleEditor
               docId={docId}
               hasApiDocumentId={hasApiDocumentId}
               title={documentTitle}
               canRename={canManageDocument}
               canSaveTemplate={!isAnonymousSession && !isViewer}
+              templateAccount={user ? workspaceScope(user) : undefined}
+              workspaceId={workspaceId}
               onRename={(next) => handleRenameDocument(next)}
               isRenamePending={renameDocumentMutation.isPending}
               renameError={renameError}

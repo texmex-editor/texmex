@@ -10,6 +10,8 @@ public class Template
     public required string Content { get; set; }
     public byte[]? Thumbnail { get; set; }
     public Guid? OwnerId { get; set; }
+    public Guid? WorkspaceId { get; set; }
+    public Guid Revision { get; set; }
     public bool IsPublic { get; set; }
     public DateTime CreatedAt { get; set; }
 
@@ -22,5 +24,6 @@ public class Template
 
     // Navigation
     public User? Owner { get; set; }
+    public Workspace? Workspace { get; set; }
     public ICollection<TemplateFile> Files { get; set; } = [];
 }

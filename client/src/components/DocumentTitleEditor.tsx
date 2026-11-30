@@ -16,6 +16,8 @@ type Props = {
   canRename: boolean;
   /** Whether this user is allowed to save the doc as a template. */
   canSaveTemplate: boolean;
+  templateAccount?: string;
+  workspaceId?: string | null;
   /** Called when the user commits a new title (Enter or blur after edit). */
   onRename: (newTitle: string) => Promise<void> | void;
   isRenamePending?: boolean;
@@ -31,6 +33,8 @@ export const DocumentTitleEditor: React.FC<Props> = ({
   title,
   canRename,
   canSaveTemplate,
+  templateAccount,
+  workspaceId,
   onRename,
   isRenamePending,
   renameError,
@@ -121,6 +125,8 @@ export const DocumentTitleEditor: React.FC<Props> = ({
           hasApiDocumentId={hasApiDocumentId}
           canRename={canRename}
           canSaveTemplate={canSaveTemplate}
+          templateAccount={templateAccount}
+          workspaceId={workspaceId}
           onRequestRename={enterEdit}
         />
       )}
@@ -133,6 +139,8 @@ type ActionsMenuProps = {
   hasApiDocumentId: boolean;
   canRename: boolean;
   canSaveTemplate: boolean;
+  templateAccount?: string;
+  workspaceId?: string | null;
   onRequestRename: () => void;
 };
 
@@ -141,6 +149,8 @@ const DocumentActionsMenu: React.FC<ActionsMenuProps> = ({
   hasApiDocumentId,
   canRename,
   canSaveTemplate,
+  templateAccount,
+  workspaceId,
   onRequestRename,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -191,6 +201,8 @@ const DocumentActionsMenu: React.FC<ActionsMenuProps> = ({
           docId={docId}
           hasApiDocumentId={hasApiDocumentId}
           canSaveTemplate={canSaveTemplate}
+          account={templateAccount}
+          defaultWorkspaceId={workspaceId}
           open={saveTemplateOpen}
           onOpenChange={setSaveTemplateOpen}
         />

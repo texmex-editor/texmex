@@ -40,6 +40,8 @@ public static class FileEndpoints
             // Use the "filename" form field if provided, otherwise fall back to the uploaded file's name
             var filename = context.Request.Form["filename"].FirstOrDefault()
                 ?? file.FileName;
+            var createOnly = string.Equals(
+                context.Request.Form["createOnly"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
 
             var validationError = DocumentService.ValidateFilename(filename, document.Entrypoint);
             if (validationError is not null)
@@ -65,7 +67,11 @@ public static class FileEndpoints
             try
             {
                 result = await documentService.CreateOrReplaceFileAsync(
-                    id, filename, file.ContentType ?? "application/octet-stream", data, user.Id);
+                    id, filename, file.ContentType ?? "application/octet-stream", data, user.Id, createOnly);
+            }
+            catch (DocumentService.FileAlreadyExistsException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: 409);
             }
             catch (InvalidContentException ex)
             {
@@ -106,6 +112,7 @@ public static class FileEndpoints
           .Produces(StatusCodes.Status401Unauthorized)
           .Produces(StatusCodes.Status403Forbidden)
           .Produces(StatusCodes.Status404NotFound)
+          .Produces(StatusCodes.Status409Conflict)
           .Produces(StatusCodes.Status413PayloadTooLarge)
           .Produces(StatusCodes.Status415UnsupportedMediaType)
           .DisableAntiforgery();

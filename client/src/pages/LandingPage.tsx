@@ -1,4 +1,5 @@
 import { NewDocumentDialog } from '@/components/NewDocumentDialog';
+import { TemplateLibrary } from '@/components/TemplateLibrary';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge.tsx';
@@ -641,6 +642,7 @@ Collaborative writing with live sync.
                       </div>
 
                       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pr-2">
+                        {user && <div className="mb-4 empty:hidden"><TemplateLibrary user={user} search={searchQuery} /></div>}
                         {isDocumentsLoading ? (
                           <p className="text-sm text-muted-foreground">
                             Loading documents...

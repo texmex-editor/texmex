@@ -7,6 +7,8 @@ public class Document
     public Guid OwnerId { get; set; }
     public Guid? WorkspaceId { get; set; }
     public Guid? WorkspaceFolderId { get; set; }
+    public Guid? TemplateDraftId { get; set; }
+    public Guid? TemplateDraftRevision { get; set; }
     public required string Entrypoint { get; set; }
     public byte[]? YjsState { get; set; }
     public DateTime CreatedAt { get; set; }

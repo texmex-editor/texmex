@@ -119,6 +119,7 @@ export type DocumentResponse = {
     accessorDisplayName?: string | null;
     workspaceId?: string | null;
     workspaceFolderId?: string | null;
+    templateDraftId?: string | null;
 };
 
 export type FileResponse = {
@@ -173,6 +174,12 @@ export type SaveAsTemplateRequest = {
     category: string;
     isPublic?: boolean;
     fileIds: Array<string>;
+    workspaceId?: string | null;
+};
+
+export type TemplateDraftResponse = {
+    id?: string;
+    entrypoint?: string | null;
 };
 
 export type TemplateFileResponse = {
@@ -192,6 +199,10 @@ export type TemplateListResponse = {
     isPublic?: boolean;
     ownerDisplayName?: string | null;
     createdAt?: string;
+    workspaceId?: string | null;
+    workspaceName?: string | null;
+    canManage?: boolean;
+    canChangeScope?: boolean;
 };
 
 export type TemplateResponse = {
@@ -206,6 +217,8 @@ export type TemplateResponse = {
     createdAt?: string;
     content?: string | null;
     files?: Array<TemplateFileResponse> | null;
+    workspaceId?: string | null;
+    workspaceName?: string | null;
 };
 
 export type UpdateCollaboratorRoleRequest = {
@@ -226,6 +239,8 @@ export type UpdateTemplateRequest = {
     description?: string | null;
     category?: string | null;
     isPublic?: boolean | null;
+    workspaceId?: string | null;
+    changeWorkspace?: boolean;
 };
 
 export type VersionResponse = {
@@ -1563,6 +1578,55 @@ export type GetResponses = {
     200: unknown;
 };
 
+export type PostApiDocumentsByIdSaveAsTemplateData = {
+    body: SaveAsTemplateRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/documents/{id}/save-as-template';
+};
+
+export type PostApiDocumentsByIdSaveAsTemplateErrors = {
+    /**
+     * Bad Request
+     */
+    400: unknown;
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: unknown;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
+    /**
+     * Client Error
+     */
+    413: unknown;
+    /**
+     * Client Error
+     */
+    422: unknown;
+};
+
+export type PostApiDocumentsByIdSaveAsTemplateResponses = {
+    /**
+     * Created
+     */
+    201: TemplateResponse;
+};
+
+export type PostApiDocumentsByIdSaveAsTemplateResponse = PostApiDocumentsByIdSaveAsTemplateResponses[keyof PostApiDocumentsByIdSaveAsTemplateResponses];
+
 export type GetApiTemplatesData = {
     body?: never;
     path?: never;
@@ -1588,6 +1652,22 @@ export type GetApiTemplatesResponses = {
 
 export type GetApiTemplatesResponse = GetApiTemplatesResponses[keyof GetApiTemplatesResponses];
 
+export type GetApiTemplatesCategoriesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/templates/categories';
+};
+
+export type GetApiTemplatesCategoriesResponses = {
+    /**
+     * Success
+     */
+    200: Array<string>;
+};
+
+export type GetApiTemplatesCategoriesResponse = GetApiTemplatesCategoriesResponses[keyof GetApiTemplatesCategoriesResponses];
+
 export type DeleteApiTemplatesByIdData = {
     body?: never;
     path: {
@@ -1610,6 +1690,10 @@ export type DeleteApiTemplatesByIdErrors = {
      * Not Found
      */
     404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
 };
 
 export type DeleteApiTemplatesByIdResponses = {
@@ -1674,6 +1758,10 @@ export type PatchApiTemplatesByIdErrors = {
      * Not Found
      */
     404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
 };
 
 export type PatchApiTemplatesByIdResponses = {
@@ -1685,32 +1773,92 @@ export type PatchApiTemplatesByIdResponses = {
 
 export type PatchApiTemplatesByIdResponse = PatchApiTemplatesByIdResponses[keyof PatchApiTemplatesByIdResponses];
 
-export type GetApiTemplatesCategoriesData = {
+export type PostApiTemplatesByIdDraftData = {
     body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/templates/categories';
-};
-
-export type GetApiTemplatesCategoriesResponses = {
-    /**
-     * Success
-     */
-    200: Array<string>;
-};
-
-export type GetApiTemplatesCategoriesResponse = GetApiTemplatesCategoriesResponses[keyof GetApiTemplatesCategoriesResponses];
-
-export type PostApiDocumentsByIdSaveAsTemplateData = {
-    body: SaveAsTemplateRequest;
     path: {
         id: string;
     };
     query?: never;
-    url: '/api/documents/{id}/save-as-template';
+    url: '/api/templates/{id}/draft';
 };
 
-export type PostApiDocumentsByIdSaveAsTemplateErrors = {
+export type PostApiTemplatesByIdDraftErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: unknown;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
+};
+
+export type PostApiTemplatesByIdDraftResponses = {
+    /**
+     * Success
+     */
+    200: TemplateDraftResponse;
+};
+
+export type PostApiTemplatesByIdDraftResponse = PostApiTemplatesByIdDraftResponses[keyof PostApiTemplatesByIdDraftResponses];
+
+export type DeleteApiTemplatesByIdDraftByDraftIdData = {
+    body?: never;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/templates/{id}/draft/{draftId}';
+};
+
+export type DeleteApiTemplatesByIdDraftByDraftIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: unknown;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
+};
+
+export type DeleteApiTemplatesByIdDraftByDraftIdResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteApiTemplatesByIdDraftByDraftIdResponse = DeleteApiTemplatesByIdDraftByDraftIdResponses[keyof DeleteApiTemplatesByIdDraftByDraftIdResponses];
+
+export type PutApiTemplatesByIdDraftByDraftIdData = {
+    body?: never;
+    path: {
+        id: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/templates/{id}/draft/{draftId}';
+};
+
+export type PutApiTemplatesByIdDraftByDraftIdErrors = {
     /**
      * Bad Request
      */
@@ -1728,6 +1876,10 @@ export type PostApiDocumentsByIdSaveAsTemplateErrors = {
      */
     404: unknown;
     /**
+     * Conflict
+     */
+    409: unknown;
+    /**
      * Client Error
      */
     413: unknown;
@@ -1737,14 +1889,14 @@ export type PostApiDocumentsByIdSaveAsTemplateErrors = {
     422: unknown;
 };
 
-export type PostApiDocumentsByIdSaveAsTemplateResponses = {
+export type PutApiTemplatesByIdDraftByDraftIdResponses = {
     /**
-     * Created
+     * No Content
      */
-    201: TemplateResponse;
+    204: void;
 };
 
-export type PostApiDocumentsByIdSaveAsTemplateResponse = PostApiDocumentsByIdSaveAsTemplateResponses[keyof PostApiDocumentsByIdSaveAsTemplateResponses];
+export type PutApiTemplatesByIdDraftByDraftIdResponse = PutApiTemplatesByIdDraftByDraftIdResponses[keyof PutApiTemplatesByIdDraftByDraftIdResponses];
 
 export type GetApiDocumentsByDocumentIdVersionsData = {
     body?: never;

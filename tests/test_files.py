@@ -32,6 +32,20 @@ def test_filename_collision_replaces_upsert(document):
     assert first["id"] == second["id"]  # same row, upserted
 
 
+def test_create_only_upload_rejects_existing_path(document):
+    session, doc_id = document
+    filename = "folder/data.csv"
+    first = upload_file(session, doc_id, filename, b"original\n").json()
+    files_url = f"{BASE_URL}/api/documents/{doc_id}/files"
+    response = session.post(
+        files_url,
+        data={"filename": filename, "createOnly": "true"},
+        files={"file": ("data.csv", b"replacement\n", "text/csv")},
+    )
+    assert response.status_code == 409
+    assert session.get(f"{files_url}/{first['id']}").content == b"original\n"
+
+
 def test_soft_delete_excludes_from_list(document):
     session, doc_id = document
     f = upload_file(session, doc_id, "temp.txt", b"hi").json()

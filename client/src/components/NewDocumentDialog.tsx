@@ -41,6 +41,7 @@ import { folderTrail, workspaceDetailsKey, workspaceFolderOptions, workspaceList
 import { toEditorPath } from '@/utils/documentRouting';
 
 const CATEGORY_ALL = 'all';
+type TemplateTab = 'system' | 'mine' | 'workspace' | 'community';
 
 type NewDocumentDialogProps = {
   open: boolean;
@@ -48,6 +49,7 @@ type NewDocumentDialogProps = {
   user: AuthResponse;
   defaultWorkspaceId?: string;
   defaultFolderId?: string | null;
+  defaultTemplateId?: string;
 };
 
 async function waitForDocumentState(documentId: string) {
@@ -70,34 +72,24 @@ function normalizeValue(value?: string | null): string {
   return (value ?? '').trim();
 }
 
-function isOwnedByUser(
-  template: TemplateListResponse,
-  currentUserDisplayName?: string | null,
-): boolean {
-  const owner = normalizeValue(template.ownerDisplayName).toLowerCase();
-  const currentUser = normalizeValue(currentUserDisplayName).toLowerCase();
-  return owner.length > 0 && currentUser.length > 0 && owner === currentUser;
-}
-
 export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
   open,
   onOpenChange,
   user,
   defaultWorkspaceId = '',
   defaultFolderId = null,
+  defaultTemplateId,
 }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const account = workspaceScope(user);
-  const currentUserDisplayName = user.displayName;
+  const defaultTab = defaultWorkspaceId ? 'workspace' : defaultTemplateId ? 'mine' : 'system';
   const [title, setTitle] = useState('');
   const [workspaceId, setWorkspaceId] = useState(defaultWorkspaceId);
   const [folderId, setFolderId] = useState(defaultFolderId ?? '');
-  const [activeTab, setActiveTab] = useState<'system' | 'mine' | 'community'>(
-    'system',
-  );
+  const [activeTab, setActiveTab] = useState<TemplateTab>(defaultTab);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
-    null,
+    defaultTemplateId ?? null,
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState(CATEGORY_ALL);
@@ -175,20 +167,20 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
     const normalizedQuery = searchQuery.trim().toLowerCase();
 
     const byVisibility = templates.filter((template) => {
-      const isSystem = Boolean(template.isSystem);
-      const ownedByUser = isOwnedByUser(template, currentUserDisplayName);
-      const isCommunity =
-        !isSystem && Boolean(template.isPublic) && !ownedByUser;
-
       if (activeTab === 'system') {
-        return isSystem;
+        return template.isSystem;
       }
 
+      if (template.isSystem) return false;
       if (activeTab === 'mine') {
-        return !isSystem && ownedByUser;
+        return !template.workspaceId && template.canManage;
       }
 
-      return isCommunity;
+      if (activeTab === 'workspace') {
+        return Boolean(template.workspaceId && (!workspaceId || template.workspaceId === workspaceId));
+      }
+
+      return !template.workspaceId && template.isPublic && !template.canManage;
     });
 
     return byVisibility.filter((template) => {
@@ -214,14 +206,15 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
         .toLowerCase()
         .includes(normalizedQuery);
 
-      return titleMatches || descriptionMatches || ownerMatches;
+      const workspaceMatches = normalizeValue(template.workspaceName).toLowerCase().includes(normalizedQuery);
+      return titleMatches || descriptionMatches || ownerMatches || workspaceMatches;
     });
   }, [
     activeTab,
     categoryFilter,
-    currentUserDisplayName,
     searchQuery,
     templates,
+    workspaceId,
   ]);
 
   const selectedTemplate = useMemo(
@@ -233,10 +226,10 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
   const handleDialogChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setTitle('');
-      setSelectedTemplateId(null);
+      setSelectedTemplateId(defaultTemplateId ?? null);
       setSearchQuery('');
       setCategoryFilter(CATEGORY_ALL);
-      setActiveTab('system');
+      setActiveTab(defaultTab);
       setWorkspaceId(defaultWorkspaceId);
       setFolderId(defaultFolderId ?? '');
     }
@@ -422,12 +415,13 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
               <Tabs
                 value={activeTab}
                 onValueChange={(value) =>
-                  setActiveTab(value as 'system' | 'mine' | 'community')
+                  setActiveTab(value as TemplateTab)
                 }
               >
-                <TabsList className="grid h-auto w-full grid-cols-1 gap-1 sm:grid-cols-3">
+                <TabsList className="grid h-auto w-full grid-cols-2 gap-1">
                   <TabsTrigger value="system">Base Templates</TabsTrigger>
                   <TabsTrigger value="mine">My Templates</TabsTrigger>
+                  <TabsTrigger value="workspace">Workspace Templates</TabsTrigger>
                   <TabsTrigger value="community">
                     Community Templates
                   </TabsTrigger>
@@ -456,14 +450,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
                           templateId === selectedTemplateId;
                         const ownerDisplay =
                           normalizeValue(template.ownerDisplayName) || 'TexMex';
-                        // Only owners can delete their non-system templates. The
-                        // system/community tabs filter these out, but check here
-                        // too so a future filter change doesn't expose Delete
-                        // for templates the user doesn't own.
-                        const canDelete =
-                          !template.isSystem &&
-                          templateId.length > 0 &&
-                          isOwnedByUser(template, currentUserDisplayName);
+                        const canDelete = Boolean(templateId && template.canManage);
                         const isDeleting =
                           deleteTemplateMutation.isPending &&
                           deleteTemplateMutation.variables?.path.id ===
@@ -511,6 +498,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
                                         By {ownerDisplay}
                                       </Badge>
                                     )}
+                                    {template.workspaceName && <Badge variant="outline">{template.workspaceName}</Badge>}
                                     {!template.isSystem &&
                                       template.isPublic && (
                                         <Badge variant="outline">Public</Badge>
@@ -689,9 +677,9 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
         <DialogHeader>
           <DialogTitle>Delete Template</DialogTitle>
           <DialogDescription>
-            This action cannot be undone. Delete &quot;
+            Delete &quot;
             {normalizeValue(pendingDeleteTemplate?.title) || 'Untitled template'}
-            &quot; permanently?
+            &quot; and its editing drafts?
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -726,6 +714,7 @@ export const NewDocumentDialog: React.FC<NewDocumentDialogProps> = ({
     </Dialog>
 
     <EditTemplateDialog
+      account={account}
       template={editingTemplate}
       onClose={() => setEditingTemplate(null)}
     />

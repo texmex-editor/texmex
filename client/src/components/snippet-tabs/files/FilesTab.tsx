@@ -10,6 +10,7 @@ import {
   postApiDocumentsByIdFoldersDeleteMutation,
   postApiDocumentsByIdFoldersRenameMutation,
 } from '@/client/@tanstack/react-query.gen';
+import { postApiDocumentsByIdFiles } from '@/client/sdk.gen';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,6 +30,7 @@ import {
   FileCode2,
   FolderInput,
   FolderPlus,
+  FolderUp,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -78,6 +80,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const folderInputRef = React.useRef<HTMLInputElement | null>(null);
   // Separate ref + target for the replace flow so it doesn't fight the upload input.
   const replaceInputRef = React.useRef<HTMLInputElement | null>(null);
   const replaceTargetRef = React.useRef<{ fileId: string; filename: string } | null>(
@@ -107,6 +110,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
   const [moveDialogTarget, setMoveDialogTarget] =
     React.useState<FileTreeNode | null>(null);
   const [dialogBusy, setDialogBusy] = React.useState(false);
+  const [isUploadingFolder, setIsUploadingFolder] = React.useState(false);
   const [pathInput, setPathInput] = React.useState('');
   const [pathDialog, setPathDialog] = React.useState<PathDialogState>({
     open: false,
@@ -269,6 +273,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
 
   const isBusy =
     uploadMutation.isPending ||
+    isUploadingFolder ||
     renameMutation.isPending ||
     deleteMutation.isPending ||
     replaceMutation.isPending ||
@@ -571,13 +576,6 @@ export const FilesTab: React.FC<FilesTabProps> = ({
     [onOpenFile],
   );
 
-  const handleUploadClick = () => {
-    if (!canEdit || !hasApiDocumentId || isBusy) {
-      return;
-    }
-    fileInputRef.current?.click();
-  };
-
   const handleUploadInputChange = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -629,6 +627,69 @@ export const FilesTab: React.FC<FilesTabProps> = ({
         });
       },
     });
+  };
+
+  const handleFolderUploadInputChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const selectedFiles = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (!selectedFiles.length || !canEdit || !hasApiDocumentId || isBusy) return;
+
+    const existingPaths = new Set(
+      files.map((file) => file.filename?.toLowerCase()),
+    );
+    let uploaded = 0;
+    let firstIssue: string | undefined;
+    setIsUploadingFolder(true);
+
+    try {
+      for (const file of selectedFiles) {
+        const filename = file.webkitRelativePath;
+        const pathKey = filename.toLowerCase();
+        try {
+          if (!filename.includes('/')) {
+            throw new Error('Folder path is missing.');
+          }
+          if (existingPaths.has(pathKey)) {
+            throw new Error('A file with that path already exists.');
+          }
+          if (!ACCEPTED_FILE_EXTENSIONS.some((extension) => pathKey.endsWith(extension))) {
+            throw new Error('File type is not supported.');
+          }
+
+          const body = { file, filename, createOnly: true };
+          await postApiDocumentsByIdFiles({
+            path: { id: docId },
+            body,
+            throwOnError: true,
+          });
+          existingPaths.add(pathKey);
+          uploaded += 1;
+        } catch (error) {
+          firstIssue ??= `${filename || file.name} — ${getApiErrorMessage(error) ?? 'Upload failed.'}`;
+        }
+      }
+
+      if (uploaded > 0) {
+        await invalidateFileList();
+        const rootFolder = selectedFiles[0].webkitRelativePath.split('/')[0];
+        setExpandedFolders((previous) => new Set([...previous, rootFolder]));
+      }
+
+      const skipped = selectedFiles.length - uploaded;
+      if (skipped === 0) {
+        toast.success(`Uploaded ${uploaded} ${uploaded === 1 ? 'file' : 'files'}`);
+      } else if (uploaded === 0) {
+        toast.error('No files uploaded', { description: firstIssue });
+      } else {
+        toast.warning(`Uploaded ${uploaded} of ${selectedFiles.length} files`, {
+          description: firstIssue,
+        });
+      }
+    } finally {
+      setIsUploadingFolder(false);
+    }
   };
 
   const handleRenameFile = (node: FileTreeNode) => {
@@ -1081,6 +1142,13 @@ export const FilesTab: React.FC<FilesTabProps> = ({
             onChange={(event) => void handleUploadInputChange(event)}
           />
           <input
+            ref={folderInputRef}
+            type="file"
+            {...{ webkitdirectory: '' }}
+            className="hidden"
+            onChange={(event) => void handleFolderUploadInputChange(event)}
+          />
+          <input
             ref={replaceInputRef}
             type="file"
             accept={ACCEPTED_FILE_EXTENSIONS.join(',')}
@@ -1117,20 +1185,33 @@ export const FilesTab: React.FC<FilesTabProps> = ({
               </Button>
             </>
           )}
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={handleUploadClick}
-            disabled={!canEdit || isBusy}
-          >
-            {uploadMutation.isPending ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <Upload className="size-3" />
-            )}
-            Upload
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={!canEdit || !hasApiDocumentId || isBusy}
+              >
+                {uploadMutation.isPending || isUploadingFolder ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : (
+                  <Upload className="size-3" />
+                )}
+                Upload
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                <Upload className="size-3.5" />
+                Upload file
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => folderInputRef.current?.click()}>
+                <FolderUp className="size-3.5" />
+                Upload folder
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 

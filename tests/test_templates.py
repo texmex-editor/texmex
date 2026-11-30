@@ -1,7 +1,7 @@
 """Templates: instantiation, save-as-template, delete, and the auth gate."""
 import requests
 
-from conftest import BASE_URL, create_document, upload_file, list_files
+from conftest import BASE_URL, PNG_HEADER, create_document, upload_file, list_files, register_user
 
 
 def test_instantiation_classifies_files(alice):
@@ -66,6 +66,116 @@ def test_system_template_not_deletable(alice):
 def test_anonymous_locked_out_of_templates():
     r = requests.get(f"{BASE_URL}/api/templates")
     assert r.status_code == 401
+
+
+def test_workspace_template_access_and_management(alice, bob):
+    third_member = register_user("reader")
+    workspace = alice.post(f"{BASE_URL}/api/workspaces", json={"name": "Templates team"})
+    assert workspace.status_code == 201, workspace.text
+    workspace_id = workspace.json()["id"]
+    workspace_url = f"{BASE_URL}/api/workspaces/{workspace_id}"
+    assert alice.post(f"{workspace_url}/members", json={"email": bob.email}).status_code == 201
+
+    source_id = create_document(bob, "Workspace template source")["id"]
+    upload_file(bob, source_id, "main.tex", b"Original content").raise_for_status()
+    save_url = f"{BASE_URL}/api/documents/{source_id}/save-as-template"
+    body = {"title": "Workspace template", "category": "article", "fileIds": []}
+    assert bob.post(save_url, json={**body, "workspaceId": workspace_id, "isPublic": True}).status_code == 400
+
+    saved = bob.post(save_url, json=body)
+    assert saved.status_code == 201, saved.text
+    template_id = saved.json()["id"]
+    url = f"{BASE_URL}/api/templates/{template_id}"
+    personal_draft = bob.post(f"{url}/draft")
+    assert personal_draft.status_code == 200, personal_draft.text
+    draft_id = personal_draft.json()["id"]
+    assert alice.get(url).status_code == 404
+    moved = bob.patch(url, json={"workspaceId": workspace_id})
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["workspaceName"] == "Templates team"
+    assert moved.json()["canManage"] is True
+    assert moved.json()["canChangeScope"] is False
+    assert bob.put(f"{url}/draft/{draft_id}").status_code == 204
+    assert third_member.get(url).status_code == 404
+    assert third_member.post(f"{BASE_URL}/api/documents", json={"templateId": template_id}).status_code == 404
+
+    assert alice.post(f"{workspace_url}/members", json={"email": third_member.email}).status_code == 201
+    visible = third_member.get(f"{BASE_URL}/api/templates").json()
+    item = next(t for t in visible if t["id"] == template_id)
+    assert item["workspaceId"] == workspace_id and item["canManage"] is False
+    assert third_member.get(url).status_code == 200
+    assert create_document(third_member, template_id=template_id)["id"]
+    assert third_member.post(f"{url}/draft").status_code == 403
+    assert third_member.patch(url, json={"title": "Blocked"}).status_code == 403
+    assert third_member.delete(url).status_code == 403
+    assert alice.delete(workspace_url).status_code == 409
+
+    draft_document_url = f"{BASE_URL}/api/documents/{draft_id}"
+    assert bob.get(draft_document_url).status_code == 200
+    assert alice.delete(f"{workspace_url}/members/{bob.user_id}").status_code == 204
+    assert bob.get(url).status_code == 404
+    assert bob.post(f"{url}/draft").status_code == 404
+    assert bob.get(draft_document_url).status_code == 403
+    assert alice.patch(url, json={"title": "Managed by workspace owner"}).status_code == 200
+
+    removed = alice.patch(url, json={"workspaceId": None, "changeWorkspace": True})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["workspaceId"] is None and removed.json()["canChangeScope"] is True
+    assert third_member.get(url).status_code == 404
+    assert alice.delete(url).status_code == 200
+    assert bob.get(draft_document_url).status_code == 404
+
+
+def test_template_draft_publishes_content_and_files_and_rejects_stale_drafts(alice, bob):
+    workspace = alice.post(f"{BASE_URL}/api/workspaces", json={"name": "Shared draft team"}).json()
+    workspace_id = workspace["id"]
+    workspace_url = f"{BASE_URL}/api/workspaces/{workspace_id}"
+    assert alice.post(f"{workspace_url}/members", json={"email": bob.email}).status_code == 201
+
+    source = create_document(bob, "Draft source")
+    upload_file(bob, source["id"], "main.tex", b"Original content").raise_for_status()
+    old_file = upload_file(bob, source["id"], "old.bib", b"Old bibliography")
+    old_file.raise_for_status()
+    saved = bob.post(f"{BASE_URL}/api/documents/{source['id']}/save-as-template",
+                     json={"title": "Shared draft", "category": "article", "workspaceId": workspace_id,
+                           "fileIds": [old_file.json()["id"]]})
+    assert saved.status_code == 201, saved.text
+    template = saved.json()
+    url = f"{BASE_URL}/api/templates/{template['id']}"
+    draft_url = f"{url}/draft"
+    owner_draft = alice.post(draft_url)
+    stale_draft = bob.post(draft_url)
+    assert owner_draft.status_code == 200, owner_draft.text
+    assert stale_draft.status_code == 200, stale_draft.text
+    draft_id = owner_draft.json()["id"]
+    stale_id = stale_draft.json()["id"]
+    assert alice.post(draft_url).json()["id"] == draft_id
+    assert not any(item["id"] == draft_id for item in alice.get(f"{BASE_URL}/api/documents").json())
+
+    document_url = f"{BASE_URL}/api/documents/{draft_id}"
+    assert alice.get(document_url).json()["templateDraftId"] == template["id"]
+    old_id = next(f["id"] for f in list_files(alice, draft_id) if f["filename"] == "old.bib")
+    alice.delete(f"{document_url}/files/{old_id}").raise_for_status()
+    upload_file(alice, draft_id, "report.tex", b"Updated content").raise_for_status()
+    upload_file(alice, draft_id, "logo.png", PNG_HEADER, "image/png").raise_for_status()
+    alice.put(document_url, json={"entrypoint": "report.tex"}).raise_for_status()
+
+    assert bob.get(url).json()["content"] == "Original content"
+    published = alice.put(f"{draft_url}/{draft_id}")
+    assert published.status_code == 204, published.text
+    assert bob.put(f"{draft_url}/{stale_id}").status_code == 409
+    assert alice.put(f"{draft_url}/{stale_id}").status_code == 404
+    assert bob.delete(f"{draft_url}/{stale_id}").status_code == 204
+    latest = bob.post(draft_url).json()
+    assert latest["id"] != stale_id and latest["entrypoint"] == "report.tex"
+
+    updated = bob.get(url).json()
+    assert updated["id"] == template["id"] and updated["slug"] == template["slug"]
+    assert updated["content"] == "Updated content"
+    assert {f["filename"] for f in updated["files"]} == {"main.tex", "logo.png"}
+    copied = create_document(bob, "From updated template", template_id=template["id"])
+    assert copied["entrypoint"] == "report.tex" and copied["templateDraftId"] is None
+    assert {f["filename"] for f in list_files(bob, copied["id"])} == {"report.tex", "main.tex", "logo.png"}
 
 
 # ── Template.EntrypointFilename coverage ─────────────────────────────────────

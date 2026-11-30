@@ -1,9 +1,11 @@
 import type { TemplateListResponse } from '@/client';
 import {
   getApiTemplatesQueryKey,
+  getApiTemplatesByIdQueryKey,
   patchApiTemplatesByIdMutation,
 } from '@/client/@tanstack/react-query.gen';
 import { Button } from '@/components/ui/button';
+import { TemplateWorkspaceSelect } from '@/components/TemplateWorkspaceSelect';
 import {
   Dialog,
   DialogContent,
@@ -27,20 +29,20 @@ import {
 type EditTemplateDialogProps = {
   template: TemplateListResponse | null;
   onClose: () => void;
+  account?: string;
 };
 
-// Owner-only edit dialog: title / description / category / visibility.
-// Slug is intentionally not editable — the backend keeps it stable so any
-// previously-shared link to the template detail page keeps working.
 export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
   template,
   onClose,
+  account,
 }) => {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('other');
   const [isPublic, setIsPublic] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState('');
 
   // Reset the form whenever a different template opens the dialog. Done in an
   // effect (not as a derived value) because the form fields are user-editable
@@ -51,14 +53,16 @@ export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
     setDescription(template.description ?? '');
     setCategory((template.category ?? 'other').toLowerCase());
     setIsPublic(Boolean(template.isPublic));
+    setWorkspaceId(template.workspaceId ?? '');
   }, [template]);
 
   const updateMutation = useMutation({
     ...patchApiTemplatesByIdMutation(),
-    onSuccess: async (updated) => {
-      await queryClient.invalidateQueries({
-        queryKey: getApiTemplatesQueryKey(),
-      });
+    onSuccess: async (updated, { path }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getApiTemplatesQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getApiTemplatesByIdQueryKey({ path }) }),
+      ]);
       toast.success(`Updated "${updated?.title?.trim() || 'template'}"`);
       onClose();
     },
@@ -78,9 +82,13 @@ export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
         path: { id: template.id },
         body: {
           title: trimmedTitle,
-          description: description.trim() || null,
+          description: description.trim(),
           category,
-          isPublic,
+          ...(template.canChangeScope ? {
+            isPublic: !workspaceId && isPublic,
+            workspaceId: workspaceId || null,
+            changeWorkspace: workspaceId !== (template.workspaceId ?? ''),
+          } : {}),
         },
       });
     } catch (error) {
@@ -99,10 +107,9 @@ export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
     >
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit template</DialogTitle>
+          <DialogTitle>Template settings</DialogTitle>
           <DialogDescription>
-            Update the title, description, category, or visibility. Files and
-            content stay as they are.
+            Update this template’s details and where it is available.
           </DialogDescription>
         </DialogHeader>
 
@@ -154,7 +161,19 @@ export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
                 ))}
               </select>
             </div>
+            {template?.canChangeScope && (
+              <TemplateWorkspaceSelect
+                account={account}
+                value={workspaceId}
+                onChange={value => {
+                  setWorkspaceId(value);
+                  setIsPublic(false);
+                }}
+              />
+            )}
+          </div>
 
+          {template?.canChangeScope && !workspaceId && (
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Visibility
@@ -169,7 +188,7 @@ export const EditTemplateDialog: React.FC<EditTemplateDialogProps> = ({
                 Make template public
               </label>
             </div>
-          </div>
+          )}
 
           <DialogFooter>
             <Button
