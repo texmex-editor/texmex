@@ -23,6 +23,8 @@ public record UpdateDocumentRequest(
     string? Entrypoint
 );
 
+public record MoveDocumentRequest(Guid WorkspaceId, Guid? FolderId);
+
 // Full doc detail — used for single doc responses
 public record DocumentResponse(
     Guid Id,

@@ -11,12 +11,11 @@ export type WorkspaceAction = {
   description?: string;
   destructive?: boolean;
   input?: { label: string; initialValue?: string; type?: 'text' | 'email'; maxLength: number };
-  select?: { label: string; initialValue: string; options: { value: string; label: string }[] };
   run: (value: string) => Promise<unknown>;
 };
 
 export function WorkspaceActionDialog({ action, close }: { action: WorkspaceAction; close: () => void }) {
-  const [value, setValue] = useState(action.input?.initialValue ?? action.select?.initialValue ?? '');
+  const [value, setValue] = useState(action.input?.initialValue ?? '');
   const mutation = useMutation({ mutationFn: action.run, onSuccess: close });
 
   return (
@@ -39,15 +38,6 @@ export function WorkspaceActionDialog({ action, close }: { action: WorkspaceActi
               <Input required type={action.input.type ?? 'text'} value={value}
                 maxLength={action.input.maxLength} disabled={mutation.isPending}
                 onChange={(event) => setValue(event.target.value)} />
-            </label>
-          )}
-          {action.select && (
-            <label className="grid gap-1.5 text-sm font-medium">
-              {action.select.label}
-              <select className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                value={value} disabled={mutation.isPending} onChange={(event) => setValue(event.target.value)}>
-                {action.select.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
             </label>
           )}
           {mutation.isError && (

@@ -13,6 +13,36 @@ import {
 
 const hasPermissionDenied = (msgs) => msgs.some((m) => m.type === "permission_denied");
 
+test("moving a document disconnects live users who inherited source workspace access", async () => {
+  const owner = await registerUser("move-owner");
+  const member = await registerUser("move-member");
+  const sourceResponse = await api(owner.cookie, "POST", "/api/workspaces", { name: "Source workspace" });
+  const targetResponse = await api(owner.cookie, "POST", "/api/workspaces", { name: "Target workspace" });
+  assert.equal(sourceResponse.status, 201);
+  assert.equal(targetResponse.status, 201);
+  const source = await sourceResponse.json();
+  const target = await targetResponse.json();
+  const added = await api(owner.cookie, "POST", `/api/workspaces/${source.id}/members`, { email: member.email });
+  assert.equal(added.status, 201);
+  const created = await api(owner.cookie, "POST", "/api/documents", { workspaceId: source.id });
+  assert.equal(created.status, 201);
+  const document = await created.json();
+  const memberWs = makeRawWs(document.id, member.cookie);
+
+  try {
+    await waitOpen(memberWs);
+    const closed = once(memberWs, "close");
+    const moved = await api(owner.cookie, "PATCH", `/api/documents/${document.id}/location`, { workspaceId: target.id });
+    assert.equal(moved.status, 204);
+    const [code] = await closed;
+    assert.equal(code, 1008);
+    const access = await api(member.cookie, "GET", `/api/documents/${document.id}`);
+    assert.equal(access.status, 403);
+  } finally {
+    memberWs.close();
+  }
+});
+
 test("viewer edit is dropped and the viewer receives permission_denied", async () => {
   const owner = await registerUser("owner");
   const viewer = await registerUser("viewer");

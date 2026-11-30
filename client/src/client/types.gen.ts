@@ -158,6 +158,11 @@ export type LoginRequest = {
     password: string;
 };
 
+export type MoveDocumentRequest = {
+    workspaceId?: string;
+    folderId?: string | null;
+};
+
 export type RegisterRequest = {
     email: string;
     displayName: string;
@@ -937,6 +942,43 @@ export type PostApiDocumentsResponses = {
 
 export type PostApiDocumentsResponse = PostApiDocumentsResponses[keyof PostApiDocumentsResponses];
 
+export type PatchApiDocumentsByIdLocationData = {
+    body: MoveDocumentRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/documents/{id}/location';
+};
+
+export type PatchApiDocumentsByIdLocationErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: unknown;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
+};
+
+export type PatchApiDocumentsByIdLocationResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PatchApiDocumentsByIdLocationResponse = PatchApiDocumentsByIdLocationResponses[keyof PatchApiDocumentsByIdLocationResponses];
+
 export type DeleteApiDocumentsByIdData = {
     body?: never;
     path: {
@@ -1128,6 +1170,10 @@ export type PostApiDocumentsByIdFilesErrors = {
      * Not Found
      */
     404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
     /**
      * Client Error
      */

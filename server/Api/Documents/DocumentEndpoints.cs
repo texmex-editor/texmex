@@ -84,6 +84,51 @@ public static class DocumentEndpoints
           .Produces<IEnumerable<DocumentListResponse>>(StatusCodes.Status200OK)
           .Produces(StatusCodes.Status401Unauthorized);
 
+        group.MapPatch("/{id:guid}/location", async (Guid id, MoveDocumentRequest request,
+            TexMexDbContext db, UserService users, HttpContext context) =>
+        {
+            var user = await AuthHelper.GetCurrentUserAsync(context, users);
+            if (user is null)
+                return Results.Problem(detail: "Not authenticated", statusCode: 401);
+
+            var document = await db.Documents.Where(d => d.Id == id && d.TemplateDraftId == null)
+                .Select(d => new
+                {
+                    d.WorkspaceId,
+                    d.WorkspaceFolderId,
+                    IsOwner = d.Workspace == null ? d.OwnerId == user.Id : d.Workspace.OwnerId == user.Id,
+                    IsMember = d.Workspace != null && d.Workspace.Members.Any(m => m.UserId == user.Id)
+                }).SingleOrDefaultAsync();
+            if (document is null)
+                return Results.Problem(detail: "Document not found", statusCode: 404);
+
+            var changesWorkspace = document.WorkspaceId != request.WorkspaceId;
+            if (!document.IsOwner && (changesWorkspace || !document.IsMember))
+                return Results.Problem(detail: "You do not have permission to move this document.", statusCode: 403);
+
+            var destinations = db.Workspaces.Where(w => w.Id == request.WorkspaceId &&
+                (w.OwnerId == user.Id || w.Members.Any(m => m.UserId == user.Id)));
+            if (!await destinations.AnyAsync())
+                return Results.Problem(detail: "Workspace not found", statusCode: 404);
+            if (request.FolderId is Guid folderId && !await WorkspaceEndpoints.FolderExistsAsync(db, request.WorkspaceId, folderId))
+                return Results.Problem(detail: "Workspace folder not found", statusCode: 404);
+
+            var source = db.Documents.Where(d => d.Id == id && d.WorkspaceId == document.WorkspaceId &&
+                d.WorkspaceFolderId == document.WorkspaceFolderId && destinations.Any() &&
+                (d.Workspace == null ? d.OwnerId == user.Id : d.Workspace.OwnerId == user.Id ||
+                    (!changesWorkspace && d.Workspace.Members.Any(m => m.UserId == user.Id))));
+            var result = await WorkspaceEndpoints.MoveDocumentAsync(source, request.WorkspaceId, request.FolderId);
+            if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status204NoContent } && changesWorkspace)
+                await YjsRelayMiddleware.ReconnectRegisteredClientsAsync(id, document.WorkspaceId);
+            return result;
+        }).WithTags("Documents")
+          .WithSummary("Moves an existing document to a workspace or folder.")
+          .Produces(StatusCodes.Status204NoContent)
+          .Produces(StatusCodes.Status401Unauthorized)
+          .Produces(StatusCodes.Status403Forbidden)
+          .Produces(StatusCodes.Status404NotFound)
+          .Produces(StatusCodes.Status409Conflict);
+
         // Get single doc — owner, collaborator, or anonymous access grant
         group.MapGet("/{id:guid}", async (Guid id, DocumentService documentService, UserService userService, HttpContext context) =>
         {

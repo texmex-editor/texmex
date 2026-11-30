@@ -173,15 +173,31 @@ public static class WorkspaceEndpoints
         workspaceGroup.MapPatch("/documents/{documentId:guid}/location", async (Guid workspaceId, Guid documentId,
             WorkspaceDocumentLocationRequest request, TexMexDbContext db) =>
         {
-            var document = await db.Documents.FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId && d.Id == documentId);
-            if (document is null)
+            var document = db.Documents.Where(d => d.WorkspaceId == workspaceId && d.Id == documentId);
+            if (!await document.AnyAsync())
                 return Results.Problem(detail: "Document not found", statusCode: 404);
             if (request.FolderId is Guid folderId && !await FolderExistsAsync(db, workspaceId, folderId))
                 return Results.Problem(detail: "Folder not found", statusCode: 404);
 
-            document.WorkspaceFolderId = request.FolderId;
-            return await SaveAsync(db, Results.NoContent(), "The destination folder is no longer available.");
+            return await MoveDocumentAsync(document, workspaceId, request.FolderId);
         }).Produces(StatusCodes.Status204NoContent);
+    }
+
+    internal static async Task<IResult> MoveDocumentAsync(IQueryable<Document> source, Guid workspaceId, Guid? folderId)
+    {
+        try
+        {
+            var moved = await source.ExecuteUpdateAsync(setters => setters
+                .SetProperty(d => d.WorkspaceId, workspaceId)
+                .SetProperty(d => d.WorkspaceFolderId, folderId));
+            return moved == 0
+                ? Results.Problem(detail: "The document or workspace access changed. Refresh and try again.", statusCode: 409)
+                : Results.NoContent();
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            return Results.Problem(detail: "The workspace or folder is no longer available.", statusCode: 409);
+        }
     }
 
     internal static Task<bool> FolderExistsAsync(TexMexDbContext db, Guid workspaceId, Guid folderId) =>

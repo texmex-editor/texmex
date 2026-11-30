@@ -5,10 +5,11 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import {
   deleteApiDocumentsById, deleteApiWorkspacesByWorkspaceId, deleteApiWorkspacesByWorkspaceIdFoldersByFolderId,
   deleteApiWorkspacesByWorkspaceIdMembersByUserId, patchApiWorkspacesByWorkspaceId,
-  patchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocation, patchApiWorkspacesByWorkspaceIdFoldersByFolderId,
+  patchApiWorkspacesByWorkspaceIdFoldersByFolderId,
   postApiWorkspaces, postApiWorkspacesByWorkspaceIdFolders, postApiWorkspacesByWorkspaceIdMembers, type AuthResponse,
 } from '@/client';
-import { getApiDocumentsByIdQueryKey, getApiDocumentsQueryKey } from '@/client/@tanstack/react-query.gen';
+import { getApiDocumentsQueryKey } from '@/client/@tanstack/react-query.gen';
+import { MoveDocumentDialog, type DocumentToMove } from '@/components/MoveDocumentDialog';
 import { NewDocumentDialog } from '@/components/NewDocumentDialog';
 import { TemplateLibrary } from '@/components/TemplateLibrary';
 import { Toolbar } from '@/components/Toolbar';
@@ -18,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   folderTrail, toWorkspacePath, workspaceDetailsKey, workspaceDetailsOptions, workspaceFolderKey,
-  workspaceListKey, workspaceListOptions, workspaceScope, type WorkspaceDocument, type WorkspaceFolder,
+  workspaceListKey, workspaceListOptions, workspaceScope, type WorkspaceFolder,
 } from '@/lib/workspaces';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { toEditorPath } from '@/utils/documentRouting';
@@ -103,6 +104,7 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
   const navigate = useNavigate();
   const [search] = useSearchParams();
   const [action, setAction] = useState<WorkspaceAction | null>(null);
+  const [documentToMove, setDocumentToMove] = useState<DocumentToMove | null>(null);
   const [creatingDocument, setCreatingDocument] = useState(false);
   const workspace = workspaceQuery.data;
 
@@ -133,27 +135,6 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
           path: { workspaceId, folderId: folder.id }, body: { name }, throwOnError: true,
         });
         await refreshWorkspace();
-      },
-    });
-  }
-
-  function moveDocument(document: WorkspaceDocument) {
-    setAction({
-      title: 'Move document', submitLabel: 'Move document',
-      select: { label: 'Destination folder', initialValue: document.folderId ?? '', options: [
-        { value: '', label: 'Workspace root' },
-        ...Array.from(folderById.values(), folder => ({
-          value: folder.id, label: folderTrail(folderById, folder.id).map(item => item.name).join(' / '),
-        })),
-      ] },
-      run: async (destination) => {
-        await patchApiWorkspacesByWorkspaceIdDocumentsByDocumentIdLocation({
-          path: { workspaceId, documentId: document.id }, body: { folderId: destination || null }, throwOnError: true,
-        });
-        await Promise.all([
-          refreshWorkspace(),
-          queryClient.invalidateQueries({ queryKey: getApiDocumentsByIdQueryKey({ path: { id: document.id } }) }),
-        ]);
       },
     });
   }
@@ -250,7 +231,7 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Actions for document ${document.title}`}><Ellipsis /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => moveDocument(document)}>Move document</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setDocumentToMove(document)}>Move document</DropdownMenuItem>
                     <DropdownMenuItem variant="destructive" onSelect={() => deleteItem('Delete document', document.title,
                       () => deleteApiDocumentsById({ path: { id: document.id }, throwOnError: true }))}>Delete document</DropdownMenuItem>
                   </DropdownMenuContent>
@@ -300,6 +281,7 @@ function WorkspaceContent({ user, workspaceId }: { user: AuthResponse; workspace
       </Tabs>
 
       {action && <WorkspaceActionDialog action={action} close={() => setAction(null)} />}
+      {documentToMove && <MoveDocumentDialog document={documentToMove} user={user} close={() => setDocumentToMove(null)} />}
       {creatingDocument && <NewDocumentDialog open onOpenChange={setCreatingDocument} user={user}
         defaultWorkspaceId={workspace.id} defaultFolderId={folderId} />}
     </>

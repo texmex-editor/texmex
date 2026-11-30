@@ -1,4 +1,5 @@
 import { NewDocumentDialog } from '@/components/NewDocumentDialog';
+import { MoveDocumentDialog, type DocumentToMove } from '@/components/MoveDocumentDialog';
 import { TemplateLibrary } from '@/components/TemplateLibrary';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { toast } from 'sonner';
@@ -34,6 +35,7 @@ import {
   FilePenLine,
   FilePlus,
   FileStack,
+  FolderInput,
   History,
   Search,
   ShieldCheck,
@@ -94,6 +96,7 @@ const LandingPage: React.FC<LandingPageProps> = ({
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [documentPendingDelete, setDocumentPendingDelete] =
     useState<DocumentListResponse | null>(null);
+  const [documentToMove, setDocumentToMove] = useState<DocumentToMove | null>(null);
 
   const returnTo = new URLSearchParams(location.search).get('returnTo');
   const safeReturnTo = returnTo && returnTo.startsWith('/') ? returnTo : null;
@@ -659,6 +662,7 @@ Collaborative writing with live sync.
                           <div className="space-y-2.5">
                             {filteredDocuments.map((document) => {
                               const canDelete = document.role === 'owner';
+                              const id = document.id;
                               const isDeleting = Boolean(
                                 document.id &&
                                 deleteDocumentMutation.isPending &&
@@ -747,6 +751,12 @@ Collaborative writing with live sync.
                                         <FilePenLine />
                                         Open
                                       </Button>
+                                      {id && (canDelete || document.workspaceName) && (
+                                        <Button className="w-full" variant="outline" size="sm"
+                                          onClick={() => setDocumentToMove({ id, title: document.title || 'Untitled' })}>
+                                          <FolderInput /> Move
+                                        </Button>
+                                      )}
                                       {canDelete && (
                                         <Button
                                           className={'w-full'}
@@ -777,6 +787,7 @@ Collaborative writing with live sync.
         </ResizablePanelGroup>
       </div>
 
+      {user && documentToMove && <MoveDocumentDialog document={documentToMove} user={user} close={() => setDocumentToMove(null)} />}
       <Dialog open={isDeleteDialogOpen} onOpenChange={handleDeleteDialogChange}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>

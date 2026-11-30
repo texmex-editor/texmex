@@ -12,6 +12,7 @@ public class ClientInfo(SemaphoreSlim sendLock, bool isReadOnly, Guid? userId, G
     public volatile bool IsReady = true;
     public Guid? UserId { get; } = userId;
     public Guid? GrantId { get; } = grantId;
+    public Guid? WorkspaceId { get; init; }
     public string DisplayName { get; } = displayName;
     public void Dispose() => SendLock.Dispose();
 }

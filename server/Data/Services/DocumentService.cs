@@ -185,6 +185,9 @@ public class DocumentService(TexMexDbContext db)
     public Task<bool> IsWorkspaceMemberAsync(Guid workspaceId, Guid userId) =>
         db.WorkspaceMembers.AnyAsync(m => m.WorkspaceId == workspaceId && m.UserId == userId);
 
+    public Task<bool> IsAtWorkspaceAsync(Guid documentId, Guid? workspaceId) =>
+        db.Documents.AnyAsync(d => d.Id == documentId && d.WorkspaceId == workspaceId);
+
     public Task<List<DocumentListResponse>> GetUserDocumentsAsync(Guid userId) =>
         db.Documents
             .Where(d => d.TemplateDraftId == null)

@@ -68,3 +68,41 @@ test('workspace management and document location defaults', async ({ page, user,
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).workspaceId).toBeNull();
 });
+
+test('moves an existing personal document and changes its workspace folder', async ({ page, user }) => {
+  const create = async (url: string, data: object) => {
+    const response = await page.request.post(url, { data });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id as string;
+  };
+  const source = await create('/api/workspaces', { name: 'Source workspace' });
+  const target = await create('/api/workspaces', { name: 'Target workspace' });
+  const parent = await create(`/api/workspaces/${target}/folders`, { name: 'Projects' });
+  const child = await create(`/api/workspaces/${target}/folders`, { name: 'Drafts', parentId: parent });
+  const title = `Report for ${user.displayName}`;
+  await create('/api/documents', { title });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Move document' });
+  const workspace = dialog.getByLabel('Destination workspace');
+  const folder = dialog.getByLabel('Destination folder');
+  const submit = dialog.getByRole('button', { name: 'Move document' });
+  await workspace.selectOption(source);
+  await expect(folder).toHaveValue('');
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.goto(`/workspaces/${source}`);
+  await page.getByRole('button', { name: `Actions for document ${title}` }).click();
+  await page.getByRole('menuitem', { name: 'Move document' }).click();
+  await expect(workspace).toHaveValue(source);
+  await expect(submit).toBeDisabled();
+  await workspace.selectOption(target);
+  await folder.selectOption({ label: 'Projects / Drafts' });
+  await submit.click();
+  await expect(page.getByRole('link', { name: title })).toHaveCount(0);
+
+  await page.goto(`/workspaces/${target}?folder=${child}`);
+  await expect(page.getByRole('link', { name: title })).toBeVisible();
+});

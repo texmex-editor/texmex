@@ -156,6 +156,7 @@ public static class YjsRelayMiddleware
 
             var isReadOnly = access.Role != "owner" && access.Role != "editor";
             var checkWorkspaceMembership = access.IsWorkspaceMember && access.Role == "editor";
+            var isRegistered = access.User is not null;
 
             // Auth passed — accept the WebSocket and join the room
             var roomName = documentId.ToString();
@@ -170,7 +171,8 @@ public static class YjsRelayMiddleware
                 access.Grant?.Id,
                 access.User?.DisplayName ?? access.Grant?.DisplayName ?? "Unknown")
             {
-                IsReady = !checkWorkspaceMembership,
+                WorkspaceId = document.WorkspaceId,
+                IsReady = !isRegistered,
             };
 
             // Acquire a lifetime token on the room. EnsureRoomAsync handles the get-or-create,
@@ -182,11 +184,12 @@ public static class YjsRelayMiddleware
 
             try
             {
-                // Register before rechecking so a concurrent removal can find this connection.
-                // Keep it out of broadcasts until the membership check completes.
-                if (checkWorkspaceMembership)
+                // Register before rechecking so a concurrent removal or move can find this connection.
+                if (isRegistered)
                 {
-                    if (!await documentService.IsWorkspaceMemberAsync(document.WorkspaceId!.Value, access.User!.Id))
+                    if ((checkWorkspaceMembership &&
+                         !await documentService.IsWorkspaceMemberAsync(document.WorkspaceId!.Value, access.User!.Id)) ||
+                        !await documentService.IsAtWorkspaceAsync(documentId, document.WorkspaceId))
                     {
                         if (ws.State == WebSocketState.Open)
                             await ws.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, "Access revoked", context.RequestAborted);
@@ -499,19 +502,33 @@ public static class YjsRelayMiddleware
         foreach (var (ws, clientInfo) in roomState.Clients)
         {
             if (clientInfo.UserId == userId && ws.State == WebSocketState.Open)
-            {
-                clientInfo.IsReady = false;
-                clientInfo.IsReadOnly = true;
-                using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                try
-                {
-                    await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Access revoked", closeTimeout.Token);
-                }
-                catch
-                {
-                    ws.Abort();
-                }
-            }
+                await CloseClientAsync(ws, clientInfo, "Access revoked");
+        }
+    }
+
+    public static Task ReconnectRegisteredClientsAsync(Guid documentId, Guid? previousWorkspaceId)
+    {
+        if (!Rooms.TryGetValue(documentId.ToString(), out var roomState))
+            return Task.CompletedTask;
+
+        return Task.WhenAll(roomState.Clients
+            .Where(pair => pair.Value.UserId is not null && pair.Value.WorkspaceId == previousWorkspaceId &&
+                pair.Key.State == WebSocketState.Open)
+            .Select(pair => CloseClientAsync(pair.Key, pair.Value, "Workspace changed")));
+    }
+
+    private static async Task CloseClientAsync(WebSocket ws, ClientInfo clientInfo, string reason)
+    {
+        clientInfo.IsReady = false;
+        clientInfo.IsReadOnly = true;
+        using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason, closeTimeout.Token);
+        }
+        catch
+        {
+            ws.Abort();
         }
     }
 

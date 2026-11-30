@@ -77,3 +77,49 @@ def test_workspace_folders_are_scoped_and_keep_their_documents(base_url, alice):
     assert alice.delete(workspace_url).status_code == 409
     assert alice.delete(document_url).status_code == 200
     assert alice.delete(workspace_url).status_code == 204
+
+
+def test_move_document_changes_workspace_access_and_preserves_files(base_url, alice, bob, anon):
+    workspaces = f"{base_url}/api/workspaces"
+    documents = f"{base_url}/api/documents"
+    target_owner = register_user("charlie")
+    source = post(alice, workspaces, name="Source")
+    target = post(target_owner, workspaces, name="Target")
+    private = post(bob, workspaces, name="Private")
+    source_url = f"{workspaces}/{source['id']}"
+    target_url = f"{workspaces}/{target['id']}"
+    post(alice, f"{source_url}/members", email=bob.email)
+    post(target_owner, f"{target_url}/members", email=alice.email)
+    source_folder = post(alice, f"{source_url}/folders", name="Projects")
+    parent = post(alice, f"{target_url}/folders", name="Projects")
+    child = post(alice, f"{target_url}/folders", name="Drafts", parentId=parent["id"])
+
+    document = post(alice, documents, title="Report")
+    document_url = f"{documents}/{document['id']}"
+    location = f"{document_url}/location"
+    upload = upload_file(alice, document["id"], "notes.tex", b"Research notes")
+    assert upload.status_code == 201, upload.text
+    file_id = upload.json()["id"]
+    target_location = {"workspaceId": target["id"], "folderId": child["id"]}
+
+    assert anon.patch(location, json=target_location).status_code == 401
+    assert bob.patch(location, json={"workspaceId": source["id"]}).status_code == 403
+    assert alice.patch(location, json={"workspaceId": private["id"]}).status_code == 404
+    assert alice.patch(location, json={**target_location, "folderId": source_folder["id"]}).status_code == 404
+    assert alice.get(document_url).json()["workspaceId"] is None
+
+    assert alice.patch(location, json={"workspaceId": source["id"]}).status_code == 204
+    assert bob.get(document_url).json()["role"] == "editor"
+    assert bob.patch(location, json={"workspaceId": source["id"], "folderId": source_folder["id"]}).status_code == 204
+    assert bob.patch(location, json={"workspaceId": private["id"]}).status_code == 403
+    assert alice.get(document_url).json()["workspaceFolderId"] == source_folder["id"]
+
+    assert alice.patch(location, json=target_location).status_code == 204
+    assert bob.get(document_url).status_code == 403
+    assert alice.get(document_url).json()["role"] == "editor"
+    assert target_owner.get(document_url).json()["role"] == "owner"
+    assert alice.get(source_url).json()["documents"] == []
+    assert [(d["id"], d["folderId"]) for d in alice.get(target_url).json()["documents"]] == [
+        (document["id"], child["id"])
+    ]
+    assert any(f["id"] == file_id for f in alice.get(f"{document_url}/files").json())
