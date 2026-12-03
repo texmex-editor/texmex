@@ -1,4 +1,4 @@
-import type { FileCategory } from '@/utils/fileCategories';
+import { isEpsFilename, type FileCategory } from '@/utils/fileCategories';
 
 export const BASIC_LATEX_TEMPLATE = `\\documentclass{article}
 \\usepackage[utf8]{inputenc}
@@ -33,6 +33,7 @@ export function isPreviewableImageFile(file: {
   filename: string;
   contentType: string | null;
 }): boolean {
+  if (isEpsFilename(file.filename)) return false;
   const contentType = (file.contentType ?? '').toLowerCase();
   if (contentType.startsWith('image/')) {
     return true;
@@ -82,6 +83,9 @@ export function inferImageExtension(contentType: string): string {
     case 'image/tiff':
     case 'image/tif':
       return '.tif';
+    case 'application/postscript':
+    case 'image/x-eps':
+      return '.eps';
     default:
       return '';
   }
@@ -92,7 +96,9 @@ export function isSupportedLatexImage(file: File): boolean {
   if (
     contentType === 'image/png' ||
     contentType === 'image/jpeg' ||
-    contentType === 'image/jpg'
+    contentType === 'image/jpg' ||
+    contentType === 'image/x-eps' ||
+    isEpsFilename(file.name)
   ) {
     return true;
   }

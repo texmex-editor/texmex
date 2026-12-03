@@ -66,6 +66,28 @@ def test_compile_static_and_collab_files_together(alice):
     assert r.status_code == 200
 
 
+@pytest.mark.parametrize("fontspec", [b"", b"\\usepackage{fontspec}"])
+def test_compile_eps_graphics(alice, fontspec):
+    doc_id = create_document(alice, "compile-eps")["id"]
+    source = (b"\\documentclass{article}\\usepackage{graphicx}" + fontspec
+              + b"\\begin{document}\\includegraphics{figs/logo.EPS}"
+                b"\\includegraphics{figs/logo}\\end{document}")
+    upload_file(alice, doc_id, "main.tex", source).raise_for_status()
+    eps = (b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 20 20\n"
+           b"%%EndComments\n0 0 20 20 rectfill\nshowpage\n%%EOF\n")
+    uploaded = upload_file(alice, doc_id, "figs/logo.EPS", eps, "application/postscript")
+    uploaded.raise_for_status()
+    assert uploaded.json()["category"] == "image"
+
+    r = alice.post(f"{BASE_URL}/api/documents/{doc_id}/compile")
+    assert r.status_code == 200, r.text[-1500:]
+    assert r.content.startswith(b"%PDF")
+
+    original = alice.get(f"{BASE_URL}/api/documents/{doc_id}/files/{uploaded.json()['id']}")
+    assert original.status_code == 200
+    assert original.content == eps
+
+
 @pytest.mark.xfail(reason="File-set drift (409) requires a concurrent file mutation landing inside the "
                           "compile window — inherently racy, not deterministic in a single client.",
                    strict=False)

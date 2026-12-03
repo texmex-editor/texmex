@@ -1,18 +1,20 @@
-import { exec } from "child_process";
+import { exec, execFile } from "child_process";
 import express, { Request, Response } from "express";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
-import { dirname, join, resolve } from "path";
+import { dirname, extname, join, relative, resolve } from "path";
 import { promisify } from "util";
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 const app = express();
 app.use(express.json({ limit: "50mb" }));
 
@@ -241,6 +243,55 @@ function resolveFilePath(workDir: string, filename: string): string | null {
   return resolved;
 }
 
+async function prepareEpsGraphics(
+  workDir: string,
+  source: string,
+  epsFiles: ReadonlyMap<string, string>,
+): Promise<string> {
+  if (epsFiles.size === 0) return source;
+
+  const stagingDir = mkdtempSync(join(workDir, "eps-"));
+  const output = join(stagingDir, "converted.pdf");
+  const extensions = new Set([".eps"]);
+  const deadline = Date.now() + COMPILE_TIMEOUT_MS;
+
+  for (const filePath of epsFiles.keys()) {
+    const extension = extname(filePath);
+    extensions.add(extension);
+    const timeout = deadline - Date.now();
+    if (timeout <= 0) continue;
+
+    const input = relative(workDir, filePath);
+    try {
+      // epstopdf also handles DOS EPS files with binary previews and bounding boxes at EOF.
+      await execFileAsync(
+        "epstopdf",
+        ["--restricted", "--safer", `--outfile=${relative(workDir, output)}`, "--", input],
+        { cwd: workDir, timeout, maxBuffer: MAX_OUTPUT_BUFFER_BYTES },
+      );
+      renameSync(output, filePath);
+    } catch {
+      // An unused image should not break compilation. If it is used, the PDF
+      // graphics rule below reports the unreadable image at the LaTeX source line.
+      console.warn(`[compiler] Could not convert EPS graphic: ${input}`);
+      rmSync(output, { force: true });
+    }
+  }
+
+  // Both PDF drivers can read PDF data under the original filename. Register
+  // the rules after graphics packages finish setup, without enabling shell escape.
+  const rules = [...extensions]
+    .map((ext) => `\\DeclareGraphicsRule{${ext}}{pdf}{${ext}}{}`)
+    .join("");
+  return [
+    "\\makeatletter\\AddToHook{begindocument/end}{\\@ifpackageloaded{graphics}{",
+    rules,
+    `\\g@addto@macro\\Gin@extensions{,${[...extensions].join(",")}}`,
+    "}{}}\\makeatother ",
+    source,
+  ].join("");
+}
+
 app.post("/compile", async (req: Request, res: Response) => {
   const { source, entrypoint, files } = req.body as CompileRequest;
 
@@ -271,6 +322,7 @@ app.post("/compile", async (req: Request, res: Response) => {
     const texFile = join(workDir, entrypointName);
     const pdfFile = join(workDir, `${baseName}.pdf`);
     const compileSource = injectPlaceholderMacro(source);
+    const epsFiles = new Map<string, string>();
 
     // Write auxiliary files before the main source so they're available during compilation
     if (files && Array.isArray(files)) {
@@ -287,21 +339,27 @@ app.post("/compile", async (req: Request, res: Response) => {
 
         mkdirSync(dirname(filePath), { recursive: true });
         writeFileSync(filePath, Buffer.from(file.data, "base64"));
+        if (extname(filePath).toLowerCase() === ".eps") {
+          epsFiles.set(filePath, file.data);
+        }
       }
     }
 
     mkdirSync(dirname(texFile), { recursive: true });
-    writeFileSync(texFile, compileSource, "utf-8");
     const includeDirs = collectIncludeDirectories(workDir, files);
 
     const prefersXeLatex = needsXeLatex(source, files);
-    const prefersDvips = needsDvipsPipeline(source);
-    const hasPdflatexGraphics = hasPdflatexFriendlyGraphicAssets(files);
+    const useDvips = !prefersXeLatex && needsDvipsPipeline(source) &&
+      !hasPdflatexFriendlyGraphicAssets(files);
+    const engineSource = useDvips
+      ? compileSource
+      : await prepareEpsGraphics(workDir, compileSource, epsFiles);
+    writeFileSync(texFile, engineSource, "utf-8");
 
     if (prefersXeLatex) {
       console.log("[compiler] Selected XeLaTeX for fontspec document");
       await compileWithXeLatex(texFile, workDir);
-    } else if (prefersDvips && !hasPdflatexGraphics) {
+    } else if (useDvips) {
       await compileWithDvips(texFile, workDir);
     } else {
       try {
@@ -311,6 +369,10 @@ app.post("/compile", async (req: Request, res: Response) => {
           console.log("[compiler] Retrying with XeLaTeX after fontspec error");
           await compileWithXeLatex(texFile, workDir);
         } else if (shouldTryDvipsFallback(source, files, pdfLatexError)) {
+          for (const [filePath, data] of epsFiles) {
+            writeFileSync(filePath, Buffer.from(data, "base64"));
+          }
+          writeFileSync(texFile, compileSource, "utf-8");
           await compileWithDvips(texFile, workDir);
         } else {
           throw pdfLatexError;

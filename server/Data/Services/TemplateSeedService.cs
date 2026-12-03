@@ -22,6 +22,7 @@ public class TemplateSeedService(
         [".gif"] = "image/gif",
         [".pdf"] = "application/pdf",
         [".svg"] = "image/svg+xml",
+        [".eps"] = "application/postscript",
     };
 
     private record TemplateMeta(string Slug, string Title, string? Description, string Category, bool IsPublic);

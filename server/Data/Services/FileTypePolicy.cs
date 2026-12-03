@@ -22,7 +22,7 @@ public static class FileTypePolicy
         StaticText,
 
         /// Raster or vector image. Bytes stored in DocumentFile.Data.
-        /// Frontend: hide the code editor, render in an image preview pane (<img src>).
+        /// Frontend: hide the code editor and preview browser-supported formats.
         Image,
 
         /// PDF document. Bytes stored in DocumentFile.Data.
@@ -56,7 +56,7 @@ public static class FileTypePolicy
         [".md"] = FileCategory.StaticText,
         [".log"] = FileCategory.StaticText,
 
-        // Images — preview pane, no editor. SVG goes here too (browsers render natively).
+        // Images — no editor.
         [".png"] = FileCategory.Image,
         [".jpg"] = FileCategory.Image,
         [".jpeg"] = FileCategory.Image,
@@ -66,6 +66,7 @@ public static class FileTypePolicy
         [".tif"] = FileCategory.Image,
         [".tiff"] = FileCategory.Image,
         [".svg"] = FileCategory.Image,
+        [".eps"] = FileCategory.Image,
 
         // PDF — preview pane
         [".pdf"] = FileCategory.Pdf,
@@ -75,7 +76,7 @@ public static class FileTypePolicy
         [".otf"] = FileCategory.Font,
 
         // Deliberately NOT allowed:
-        //   .zip / .eps / .ps / .bbl  -- removed per team decision; revisit if a real need shows up
+        //   .zip / .ps / .bbl  -- removed per team decision; revisit if a real need shows up
         //   .exe / .sh / .bat / .dll / .so / .py / ...  -- never; would be a serving vector
         //   .woff / .woff2 / .eot  -- web-font formats, not used in pdflatex/xelatex pipelines
     };

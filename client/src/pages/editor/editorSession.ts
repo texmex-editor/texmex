@@ -404,7 +404,7 @@ export class EditorSession {
         }
 
         if (matchedFile) {
-          const isImage = (matchedFile.contentType ?? '').toLowerCase().startsWith('image/') || /\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff)$/i.test(matchedFile.filename ?? '');
+          const isImage = (matchedFile.contentType ?? '').toLowerCase().startsWith('image/') || /\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff|eps)$/i.test(matchedFile.filename ?? '');
           const isLatex = /\.(tex|bib|sty|cls|tikz|pgf|cfg|txt)$/i.test(matchedFile.filename ?? '');
 
           const payload = {
@@ -442,10 +442,10 @@ export class EditorSession {
 
     // Try to extract a path-like substring (handles absolute or relative paths
     // and Windows backslashes).
-    const pathLikeMatch = rawText.match(/(?:[A-Za-z]:)?[\\\/\w .@()\-\[\]]+\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff|tex|bib|sty|cls|tikz|pgf|cfg|txt)(?:\?.*)?/i);
+    const pathLikeMatch = rawText.match(/(?:[A-Za-z]:)?[\\\/\w .@()\-\[\]]+\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff|eps|tex|bib|sty|cls|tikz|pgf|cfg|txt)(?:\?.*)?/i);
     const pathCandidate = pathLikeMatch ? pathLikeMatch[0].replace(/\\/g, '/').replace(/^\.\/?/, '') : rawText;
 
-    const imageRegex = /\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff)(?:\?.*)?$/i;
+    const imageRegex = /\.(png|jpe?g|gif|svg|webp|bmp|tif|tiff|eps)(?:\?.*)?$/i;
     const latexRegex = /\.(tex|bib|sty|cls|tikz|pgf|cfg|txt)(?:\?.*)?$/i;
 
     if (pathCandidate) {
@@ -537,7 +537,7 @@ export class EditorSession {
     }
 
     const droppedImages = files.filter((file) =>
-      file.type.startsWith('image/'),
+      file.type.startsWith('image/') || isSupportedLatexImage(file),
     );
     if (droppedImages.length === 0) {
       notifications.error('Only image files can be dropped into the editor.');
@@ -549,7 +549,7 @@ export class EditorSession {
     );
     if (supportedImages.length === 0) {
       notifications.error(
-        'Only PNG and JPEG images are supported for LaTeX compile.',
+        'Only PNG, JPEG, and EPS images can be dropped into the editor.',
       );
       return;
     }
@@ -584,7 +584,7 @@ export class EditorSession {
 
       if (unsupportedImages.length > 0) {
         notifications.error(
-          `Skipped ${unsupportedImages.length} unsupported image(s) (use PNG or JPEG).`,
+          `Skipped ${unsupportedImages.length} unsupported image(s) (use PNG, JPEG, or EPS).`,
         );
       }
 

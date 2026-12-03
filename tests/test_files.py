@@ -182,7 +182,7 @@ def test_static_text_must_be_utf8(document):
 
 def test_allowlist_rejects_unknown_and_dangerous(document):
     session, doc_id = document
-    for name in ["script.sh", "malware.exe", "archive.zip", "graphic.eps", "lib.dll"]:
+    for name in ["script.sh", "malware.exe", "archive.zip", "graphic.ps", "lib.dll"]:
         assert upload_file(session, doc_id, name, b"contents").status_code == 400
 
 

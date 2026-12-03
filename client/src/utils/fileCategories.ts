@@ -36,6 +36,7 @@ export const IMAGE_EXTENSIONS = [
   '.tif',
   '.tiff',
   '.svg',
+  '.eps',
 ];
 
 export const PDF_EXTENSIONS = ['.pdf'];
@@ -91,6 +92,10 @@ export function isCategoryPreviewPdf(category: FileCategory): boolean {
 
 export function isCategoryDownloadOnly(category: FileCategory): boolean {
   return category === 'font' || category === 'unknown';
+}
+
+export function isEpsFilename(filename: string): boolean {
+  return filename.toLowerCase().endsWith('.eps');
 }
 
 export function isCollaborativeFilename(filename: string): boolean {

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using TexMex.Data.Services;
 
 namespace TexMex.UnitTests;
@@ -81,6 +82,32 @@ public class ContentValidatorTests
         // RIFF container but not WebP (e.g. WAV) — the offset-8 marker check must reject it.
         Assert.Throws<InvalidContentException>(
             () => ContentValidator.Validate("img.webp", TestData.RiffNotWebp));
+    }
+
+    [Fact]
+    public void Validate_Eps_ValidPlainAndBinaryHeaders_DoesNotThrow()
+    {
+        var postScript = "%!PS-Adobe-3.1 EPSF-3.0\r%%BoundingBox: 0 0 20 20\r"u8;
+        ContentValidator.Validate("logo.eps", postScript.ToArray());
+
+        const int postScriptOffset = 32;
+        var binaryEps = new byte[postScriptOffset + postScript.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(binaryEps, 0xC6D3D0C5);
+        BinaryPrimitives.WriteUInt32LittleEndian(binaryEps.AsSpan(4), postScriptOffset);
+        BinaryPrimitives.WriteUInt32LittleEndian(binaryEps.AsSpan(8), (uint)postScript.Length);
+        postScript.CopyTo(binaryEps.AsSpan(postScriptOffset));
+        ContentValidator.Validate("logo.EPS", binaryEps);
+
+        Assert.Throws<InvalidContentException>(() => ContentValidator.Validate("logo.eps", binaryEps[..32]));
+    }
+
+    [Fact]
+    public void Validate_Eps_GenericPostScriptOrPng_Throws()
+    {
+        Assert.Throws<InvalidContentException>(
+            () => ContentValidator.Validate("logo.eps", "%!PS-Adobe-3.0\nshowpage"u8.ToArray()));
+        Assert.Throws<InvalidContentException>(
+            () => ContentValidator.Validate("logo.eps", TestData.PngHeader));
     }
 
     [Fact]

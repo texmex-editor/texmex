@@ -9,6 +9,7 @@ FROM node:24.22.1-bookworm-slim
 # texlive-humanities → lingmacros/tree-dvips and related linguistics packages
 # texlive-pictures → tikz/pgf used by beamer themes and many other packages
 # texlive-xetex → xelatex and fontspec support for system/OpenType fonts
+# texlive-font-utils → epstopdf for EPS graphics
 # texlive-bibtex-extra + biber → biblatex with biber backend (used by report-default)
 # latexmk → orchestrator that handles multi-pass compiles (TOC, refs, citations)
 # ghostscript → ps2pdf for latex -> dvips -> PDF workflows
@@ -22,6 +23,7 @@ RUN apt-get update && apt-get install -y \
     texlive-humanities \
     texlive-pictures \
     texlive-xetex \
+    texlive-font-utils \
     texlive-bibtex-extra \
     biber \
     latexmk \

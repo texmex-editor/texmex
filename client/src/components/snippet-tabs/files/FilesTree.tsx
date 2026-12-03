@@ -40,6 +40,7 @@ import { isTextEditableFile, type FileTreeNode } from './fileTree';
 import { SNIPPET_DRAG_MIME } from '@/utils/editor';
 import type { EditingUser } from './types';
 import { formatBytes, isImageNode, isLatexTextNode } from './utils';
+import { isEpsFilename } from '@/utils/fileCategories';
 
 const TREE_INDENT = 14;
 
@@ -569,7 +570,7 @@ export const FilesTree: React.FC<FilesTreeProps> = ({
       </div>
     );
 
-    return isImageNode(node) ? (
+    return isImageNode(node) && !isEpsFilename(node.fullPath) ? (
       <ImageFileHoverCard key={node.fullPath} docId={docId} node={node}>
         {row}
       </ImageFileHoverCard>

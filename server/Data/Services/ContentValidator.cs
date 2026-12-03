@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace TexMex.Data.Services;
@@ -107,6 +108,12 @@ public static class ContentValidator
         }
 
         var ext = Path.GetExtension(filename)?.ToLowerInvariant();
+        if (ext == ".eps")
+        {
+            if (HasEpsHeader(data)) return;
+            throw new InvalidContentException("File content does not match the declared .eps format.");
+        }
+
         if (ext is null || !MagicBytes.TryGetValue(ext, out var signatures))
         {
             // Unreachable in practice: FileTypePolicy already rejected unknown extensions at
@@ -124,5 +131,27 @@ public static class ContentValidator
         throw new InvalidContentException(
             $"File content does not match the declared {ext} format. " +
             "Either upload genuine content for this extension, or rename to match the actual content type.");
+    }
+
+    private static bool HasEpsHeader(ReadOnlySpan<byte> data)
+    {
+        // A DOS EPS file can wrap the PostScript and a binary preview in a 30-byte header.
+        if (data.StartsWith(new byte[] { 0xC5, 0xD0, 0xD3, 0xC6 }))
+        {
+            const int binaryHeaderSize = 30;
+            if (data.Length < binaryHeaderSize) return false;
+
+            var offset = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
+            if (offset < binaryHeaderSize || offset > data.Length || length > data.Length - offset)
+                return false;
+
+            data = data.Slice((int)offset, (int)length);
+        }
+
+        // The EPSF marker belongs to the first line, including on files with CR line endings.
+        var endOfLine = data.IndexOfAny((byte)'\r', (byte)'\n');
+        var header = endOfLine < 0 ? data : data[..endOfLine];
+        return header.StartsWith("%!PS-Adobe-"u8) && header.IndexOf(" EPSF-"u8) >= 0;
     }
 }

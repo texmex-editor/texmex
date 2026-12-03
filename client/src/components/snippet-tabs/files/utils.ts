@@ -5,18 +5,6 @@ import {
 } from '@/utils/fileCategories';
 import { getApiErrorMessage as getApiErrorMessageShared } from '@/utils/apiError';
 
-const IMAGE_EXTENSIONS = new Set([
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'svg',
-  'webp',
-  'bmp',
-  'tif',
-  'tiff',
-]);
-
 const LATEX_TEXT_EXTENSIONS = new Set([
   'tex',
   'bib',
@@ -58,7 +46,7 @@ export function isImageNode(node: FileTreeNode): boolean {
     return category === 'image';
   }
   if (node.contentType?.toLowerCase().startsWith('image/')) return true;
-  return IMAGE_EXTENSIONS.has(getFileExtension(node.fullPath));
+  return categoryForFilename(node.fullPath) === 'image';
 }
 
 export function isLatexTextNode(node: FileTreeNode): boolean {
