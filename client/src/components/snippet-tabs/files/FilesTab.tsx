@@ -30,12 +30,9 @@ import {
   FileCode2,
   FolderInput,
   FolderPlus,
-  FolderUp,
-  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
-  Upload,
 } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
@@ -49,6 +46,7 @@ import {
 } from './FilesDialogs';
 import { buildFolderOptions } from './folderOptions';
 import { FilesTree } from './FilesTree';
+import { FilesUploadDialog } from './FilesUploadDialog';
 import {
   buildFileTree,
   collectFilesByPrefix,
@@ -64,6 +62,7 @@ import type {
   PathDialogState,
 } from './types';
 import { getApiErrorMessage } from './utils';
+import { readDroppedFiles, type UploadFile } from './uploadSelection';
 
 export const FilesTab: React.FC<FilesTabProps> = ({
   docId,
@@ -79,9 +78,6 @@ export const FilesTab: React.FC<FilesTabProps> = ({
   editingUsersByPath = {},
 }) => {
   const queryClient = useQueryClient();
-  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
-  const folderInputRef = React.useRef<HTMLInputElement | null>(null);
-  // Separate ref + target for the replace flow so it doesn't fight the upload input.
   const replaceInputRef = React.useRef<HTMLInputElement | null>(null);
   const replaceTargetRef = React.useRef<{ fileId: string; filename: string } | null>(
     null,
@@ -110,7 +106,9 @@ export const FilesTab: React.FC<FilesTabProps> = ({
   const [moveDialogTarget, setMoveDialogTarget] =
     React.useState<FileTreeNode | null>(null);
   const [dialogBusy, setDialogBusy] = React.useState(false);
-  const [isUploadingFolder, setIsUploadingFolder] = React.useState(false);
+  const [isUploading, setIsUploading] = React.useState(false);
+  const uploadInProgress = React.useRef(false);
+  const [isDropTarget, setIsDropTarget] = React.useState(false);
   const [pathInput, setPathInput] = React.useState('');
   const [pathDialog, setPathDialog] = React.useState<PathDialogState>({
     open: false,
@@ -273,7 +271,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
 
   const isBusy =
     uploadMutation.isPending ||
-    isUploadingFolder ||
+    isUploading ||
     renameMutation.isPending ||
     deleteMutation.isPending ||
     replaceMutation.isPending ||
@@ -576,81 +574,33 @@ export const FilesTab: React.FC<FilesTabProps> = ({
     [onOpenFile],
   );
 
-  const handleUploadInputChange = async (
-    event: React.ChangeEvent<HTMLInputElement>,
+  const uploadFiles = async (
+    loadSelection: () => Promise<{ files: UploadFile[]; unreadablePath?: string }>,
   ) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+    if (!canEdit || !hasApiDocumentId || isBusy || uploadInProgress.current) return;
 
-    if (!file || !canEdit || !hasApiDocumentId) {
-      return;
-    }
-
-    openPathDialog({
-      title: 'Upload file',
-      description: 'Choose the virtual path where this file should be stored.',
-      submitLabel: 'Upload',
-      initialValue: file.name,
-      onSubmit: async (pathValue) => {
-        const suggested = pathValue.trim();
-        const validationError = getValidationError(suggested);
-        if (validationError) {
-          throw new Error(validationError);
-        }
-
-        const exists = files.some(
-          (existing) =>
-            (existing.filename ?? '').toLowerCase() === suggested.toLowerCase(),
-        );
-
-        const executeUpload = async () => {
-          await uploadMutation.mutateAsync({
-            path: { id: docId },
-            body: {
-              file,
-              filename: suggested,
-            } as any,
-          });
-          toast.success(`Uploaded "${suggested}"`);
-        };
-
-        if (!exists) {
-          await executeUpload();
-          return;
-        }
-
-        openConfirmDialog({
-          title: 'Replace existing file?',
-          description: `A file named "${suggested}" already exists. Replace it with this upload?`,
-          confirmLabel: 'Replace and upload',
-          onConfirm: executeUpload,
-        });
-      },
-    });
-  };
-
-  const handleFolderUploadInputChange = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const selectedFiles = Array.from(event.target.files ?? []);
-    event.target.value = '';
-    if (!selectedFiles.length || !canEdit || !hasApiDocumentId || isBusy) return;
-
-    const existingPaths = new Set(
-      files.map((file) => file.filename?.toLowerCase()),
-    );
-    let uploaded = 0;
-    let firstIssue: string | undefined;
-    setIsUploadingFolder(true);
+    uploadInProgress.current = true;
+    setIsUploading(true);
 
     try {
-      for (const file of selectedFiles) {
-        const filename = file.webkitRelativePath;
-        const pathKey = filename.toLowerCase();
+      const { files: selectedFiles, unreadablePath } = await loadSelection();
+      if (unreadablePath) {
+        toast.warning(`Could not read "${unreadablePath}"`);
+      }
+      if (selectedFiles.length === 0) {
+        if (!unreadablePath) toast.info('No files found in the selection.');
+        return;
+      }
+
+      let uploaded = 0;
+      let firstIssue: string | undefined;
+      const foldersToExpand = new Set<string>();
+      const existingPaths = new Set(files.map((file) => file.filename?.toLowerCase()));
+      for (const { file, filename } of selectedFiles) {
         try {
-          if (!filename.includes('/')) {
-            throw new Error('Folder path is missing.');
-          }
+          const validationError = getValidationError(filename);
+          if (validationError) throw new Error(validationError);
+          const pathKey = filename.toLowerCase();
           if (existingPaths.has(pathKey)) {
             throw new Error('A file with that path already exists.');
           }
@@ -666,6 +616,9 @@ export const FilesTab: React.FC<FilesTabProps> = ({
           });
           existingPaths.add(pathKey);
           uploaded += 1;
+          for (let slash = filename.indexOf('/'); slash !== -1; slash = filename.indexOf('/', slash + 1)) {
+            foldersToExpand.add(filename.slice(0, slash));
+          }
         } catch (error) {
           firstIssue ??= `${filename || file.name} — ${getApiErrorMessage(error) ?? 'Upload failed.'}`;
         }
@@ -673,12 +626,10 @@ export const FilesTab: React.FC<FilesTabProps> = ({
 
       if (uploaded > 0) {
         await invalidateFileList();
-        const rootFolder = selectedFiles[0].webkitRelativePath.split('/')[0];
-        setExpandedFolders((previous) => new Set([...previous, rootFolder]));
+        setExpandedFolders((previous) => new Set([...previous, ...foldersToExpand]));
       }
 
-      const skipped = selectedFiles.length - uploaded;
-      if (skipped === 0) {
+      if (uploaded === selectedFiles.length) {
         toast.success(`Uploaded ${uploaded} ${uploaded === 1 ? 'file' : 'files'}`);
       } else if (uploaded === 0) {
         toast.error('No files uploaded', { description: firstIssue });
@@ -687,9 +638,19 @@ export const FilesTab: React.FC<FilesTabProps> = ({
           description: firstIssue,
         });
       }
+    } catch (error) {
+      toast.error(getApiErrorMessage(error) ?? 'Could not upload the selection.');
     } finally {
-      setIsUploadingFolder(false);
+      uploadInProgress.current = false;
+      setIsUploading(false);
     }
+  };
+
+  const preventFileNavigation = (event: React.DragEvent) => {
+    if (!event.dataTransfer.types.includes('Files')) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
   };
 
   const handleRenameFile = (node: FileTreeNode) => {
@@ -1127,27 +1088,11 @@ export const FilesTab: React.FC<FilesTabProps> = ({
         )}
       </div>
 
-      {/* Action row: section label + action buttons. Hidden file inputs sit
-          here so their click handlers stay in scope. */}
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           Files
         </h3>
         <div className="flex items-center gap-1">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={ACCEPTED_FILE_EXTENSIONS.join(',')}
-            className="hidden"
-            onChange={(event) => void handleUploadInputChange(event)}
-          />
-          <input
-            ref={folderInputRef}
-            type="file"
-            {...{ webkitdirectory: '' }}
-            className="hidden"
-            onChange={(event) => void handleFolderUploadInputChange(event)}
-          />
           <input
             ref={replaceInputRef}
             type="file"
@@ -1185,33 +1130,11 @@ export const FilesTab: React.FC<FilesTabProps> = ({
               </Button>
             </>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={!canEdit || !hasApiDocumentId || isBusy}
-              >
-                {uploadMutation.isPending || isUploadingFolder ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <Upload className="size-3" />
-                )}
-                Upload
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                <Upload className="size-3.5" />
-                Upload file
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => folderInputRef.current?.click()}>
-                <FolderUp className="size-3.5" />
-                Upload folder
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <FilesUploadDialog
+            disabled={!canEdit || isBusy}
+            uploading={isUploading}
+            onUpload={(selection) => void uploadFiles(async () => ({ files: selection }))}
+          />
         </div>
       </div>
 
@@ -1222,7 +1145,30 @@ export const FilesTab: React.FC<FilesTabProps> = ({
         </p>
       )}
 
-      <div className="max-h-[52vh] overflow-auto rounded-lg border border-border bg-card/70 p-1">
+      <div
+        role="region"
+        aria-label="Project files"
+        className={`max-h-[52vh] overflow-auto rounded-lg border p-1 ${
+          isDropTarget && canEdit && !isBusy ? 'border-primary bg-primary/10' : 'border-border bg-card/70'
+        }`}
+        onDragOverCapture={(event) => {
+          if (!preventFileNavigation(event)) return;
+          const canDrop = canEdit && !isBusy;
+          event.dataTransfer.dropEffect = canDrop ? 'copy' : 'none';
+          setIsDropTarget(canDrop);
+        }}
+        onDragLeave={(event) => {
+          const target = event.relatedTarget;
+          if (!(target instanceof Node) || !event.currentTarget.contains(target)) {
+            setIsDropTarget(false);
+          }
+        }}
+        onDropCapture={(event) => {
+          if (!preventFileNavigation(event)) return;
+          setIsDropTarget(false);
+          void uploadFiles(() => readDroppedFiles(event.dataTransfer));
+        }}
+      >
         <FilesTree
           tree={tree}
           isLoading={filesQuery.isPending}

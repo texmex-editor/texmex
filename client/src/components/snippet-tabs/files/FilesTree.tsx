@@ -602,7 +602,7 @@ export const FilesTree: React.FC<FilesTreeProps> = ({
   if (tree.length === 0 || tree.every((n) => n.type === 'file' && n.fullPath === mainEntrypoint)) {
     return (
       <div className="p-3 text-xs text-muted-foreground">
-        No additional files yet. Upload one or create a new file.
+        {canEdit ? 'Drop files or folders here, or use Upload.' : 'No additional files yet.'}
       </div>
     );
   }
