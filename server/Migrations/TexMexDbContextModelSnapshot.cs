@@ -395,6 +395,10 @@ namespace TexMex.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("content_type");
 
+                    b.Property<byte[]>("Data")
+                        .HasColumnType("bytea")
+                        .HasColumnName("data");
+
                     b.Property<string>("Filename")
                         .IsRequired()
                         .HasMaxLength(255)

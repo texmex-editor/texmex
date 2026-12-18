@@ -280,29 +280,6 @@ public class RoomState : IDisposable
     /// Clears the dirty flag (call after successful save).
     public void ClearDirty() => IsDirty = false;
 
-    /// Atomically captures the Y.Doc state for a version snapshot AND clears the dirty flag,
-    /// under `_docLock`. This prevents a race where a client edit lands between a plain
-    /// `ExportStateAsync` call and `ClearDirty`, leaving the edit in memory but marked clean
-    /// (so the persistence service skips it). Returns null if the room wasn't dirty (no save needed).
-    public async Task<byte[]?> CaptureForVersionAsync()
-    {
-        await _docLock.WaitAsync();
-        try
-        {
-            if (!IsDirty) return null;
-            using var txn = _doc.ReadTransaction();
-            var state = txn.StateDiffV1(null!);
-            // Clear dirty under the same lock — concurrent ApplyUpdateAsync also acquires _docLock,
-            // so any edit after this point sees IsDirty cleared and will re-set it.
-            IsDirty = false;
-            return state;
-        }
-        finally
-        {
-            _docLock.Release();
-        }
-    }
-
     public void Dispose()
     {
         _doc.Dispose();

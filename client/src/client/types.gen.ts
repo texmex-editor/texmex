@@ -248,6 +248,13 @@ export type UpdateTemplateRequest = {
     changeWorkspace?: boolean;
 };
 
+export type VersionFileResponse = {
+    id?: string;
+    filename?: string | null;
+    isText?: boolean;
+    hasContent?: boolean;
+};
+
 export type VersionResponse = {
     id?: string;
     label?: string | null;
@@ -255,6 +262,8 @@ export type VersionResponse = {
     creatorDisplayName?: string | null;
     createdAt?: string;
     sourceText?: string | null;
+    entrypointFileId?: string | null;
+    files?: Array<VersionFileResponse> | null;
 };
 
 export type WorkspaceDetailsResponse = {
@@ -2080,6 +2089,45 @@ export type GetApiDocumentsByDocumentIdVersionsByVersionIdResponses = {
 
 export type GetApiDocumentsByDocumentIdVersionsByVersionIdResponse = GetApiDocumentsByDocumentIdVersionsByVersionIdResponses[keyof GetApiDocumentsByDocumentIdVersionsByVersionIdResponses];
 
+export type GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdData = {
+    body?: never;
+    path: {
+        documentId: string;
+        versionId: string;
+        fileId: string;
+    };
+    query?: never;
+    url: '/api/documents/{documentId}/versions/{versionId}/files/{fileId}';
+};
+
+export type GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: unknown;
+    /**
+     * Forbidden
+     */
+    403: unknown;
+    /**
+     * Not Found
+     */
+    404: unknown;
+    /**
+     * Client Error
+     */
+    422: unknown;
+};
+
+export type GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdResponses = {
+    /**
+     * Success
+     */
+    200: IResult;
+};
+
+export type GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdResponse = GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdResponses[keyof GetApiDocumentsByDocumentIdVersionsByVersionIdFilesByFileIdResponses];
+
 export type PostApiDocumentsByDocumentIdVersionsByVersionIdRestoreData = {
     body?: never;
     path: {
@@ -2103,6 +2151,10 @@ export type PostApiDocumentsByDocumentIdVersionsByVersionIdRestoreErrors = {
      * Not Found
      */
     404: unknown;
+    /**
+     * Conflict
+     */
+    409: unknown;
     /**
      * Client Error
      */

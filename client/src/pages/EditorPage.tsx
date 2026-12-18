@@ -53,7 +53,6 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
     handleAccessRevoked,
     handleAddTableRow,
     handleApplyDocumentSettings,
-    handleApplyVersion,
     handleCloseFileTab,
     handleConnectionLost,
     handleConnected,
@@ -202,7 +201,6 @@ const EditorPage: React.FC<EditorPageProps> = ({ user, onLogout, onUserUpdated }
                 editingUsersByPath={sidebarEditingUsersByPath}
                 onOpenFile={handleOpenFile}
                 onOpenMainFile={() => setActiveEditorTabKey('main')}
-                onApplyVersion={isViewer ? undefined : handleApplyVersion}
                 canRestoreVersion={!isViewer}
                 onSetEntrypoint={canManageDocument ? handleSetEntrypoint : undefined}
                 isCollapsed={isSnippetSidebarCollapsed}

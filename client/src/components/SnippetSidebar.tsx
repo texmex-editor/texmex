@@ -41,7 +41,6 @@ interface SnippetSidebarProps {
   >;
   onOpenFile: (file: OpenFilePayload) => void;
   onOpenMainFile?: () => void;
-  onApplyVersion?: (sourceText: string) => void;
   canRestoreVersion?: boolean;
   /** Set a new entrypoint by filename. Only the doc owner gets a non-undefined
    *  handler; the file tree hides its 'Set as main file' button otherwise. */
@@ -82,7 +81,6 @@ export const SnippetSidebar: React.FC<SnippetSidebarProps> = ({
   editingUsersByPath,
   onOpenFile,
   onOpenMainFile,
-  onApplyVersion,
   canRestoreVersion,
   onSetEntrypoint,
   isCollapsed,
@@ -274,7 +272,6 @@ export const SnippetSidebar: React.FC<SnippetSidebarProps> = ({
                     documentText={documentText}
                     docId={docId}
                     hasApiDocumentId={hasApiDocumentId}
-                    onApplyVersion={onApplyVersion}
                     canRestoreVersion={canRestoreVersion}
                   />
                 </TabsContent>

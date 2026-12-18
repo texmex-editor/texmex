@@ -17,5 +17,9 @@ public record VersionResponse(
     string? Message,
     string CreatorDisplayName,
     DateTime CreatedAt,
-    string? SourceText = null
+    string? SourceText = null,
+    Guid? EntrypointFileId = null,
+    IReadOnlyList<VersionFileResponse>? Files = null
 );
+
+public record VersionFileResponse(Guid Id, string Filename, bool IsText, bool HasContent);

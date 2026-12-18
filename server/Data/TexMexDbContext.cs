@@ -269,6 +269,7 @@ public class TexMexDbContext(DbContextOptions<TexMexDbContext> options) : DbCont
             e.Property(vf => vf.Filename).HasColumnName("filename").HasMaxLength(255);
             e.Property(vf => vf.ContentType).HasColumnName("content_type").HasMaxLength(100);
             e.Property(vf => vf.IsCollaborative).HasColumnName("is_collaborative");
+            e.Property(vf => vf.Data).HasColumnName("data");
 
             e.HasOne(vf => vf.Version)
                 .WithMany()

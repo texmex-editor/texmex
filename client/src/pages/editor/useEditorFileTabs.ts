@@ -163,6 +163,11 @@ export function useEditorFileTabs({
     [fetchFileText, openFileTabs, updateFileTabById],
   );
 
+  const resetFileTabs = useCallback(() => {
+    setOpenFileTabs([]);
+    setActiveEditorTabKey(MAIN_TAB_KEY);
+  }, []);
+
   const handleFileDocChange = useCallback(() => {
     return;
   }, []);
@@ -180,5 +185,6 @@ export function useEditorFileTabs({
     closeFileTabById,
     updateFileTabById,
     refreshStaticTextTab,
+    resetFileTabs,
   };
 }

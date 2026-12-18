@@ -183,6 +183,7 @@ export function useEditorCoordinator({ user }: UseEditorCoordinatorArgs) {
     closeFileTabById,
     updateFileTabById,
     refreshStaticTextTab,
+    resetFileTabs,
   } = useEditorFileTabs({
     docId,
     hasApiDocumentId,
@@ -395,7 +396,6 @@ export function useEditorCoordinator({ user }: UseEditorCoordinatorArgs) {
   const handleFormulaDialogChange = editorSession.handleFormulaDialogChange;
   const handleSnippetDrop = editorSession.handleSnippetDrop;
   const handleFileDrop = editorSession.handleFileDrop;
-  const handleApplyVersion = editorSession.handleApplyVersion;
   const handleInsertBasicTemplate = editorSession.handleInsertBasicTemplate;
   const handleWrapSelection = editorSession.handleWrapSelection;
   const handleUnwrapSelection = editorSession.handleUnwrapSelection;
@@ -404,7 +404,12 @@ export function useEditorCoordinator({ user }: UseEditorCoordinatorArgs) {
   const handleCloseReplaceBanner = editorSession.handleCloseReplaceBanner;
   const handleFileEvent = editorSession.handleFileEvent;
   const handleConnected = editorSession.handleConnected;
-  const handleVersionRestored = editorSession.handleVersionRestored;
+  const refetchRestoredDocument = documentQuery.refetch;
+  const handleVersionRestored = useCallback(() => {
+    resetFileTabs();
+    void refetchRestoredDocument();
+    editorSession.handleVersionRestored();
+  }, [editorSession, refetchRestoredDocument, resetFileTabs]);
   const handleAwarenessUsersChange = editorSession.handleAwarenessUsersChange;
   const handlePermissionDenied = editorSession.handlePermissionDenied;
   const handleAccessRevoked = editorSession.handleAccessRevoked;
@@ -698,7 +703,6 @@ export function useEditorCoordinator({ user }: UseEditorCoordinatorArgs) {
     handleAccessRevoked,
     handleAddTableRow,
     handleApplyDocumentSettings,
-    handleApplyVersion,
     handleCloseFileTab,
     handleConnectionLost,
     handleDocChange,

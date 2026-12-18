@@ -59,6 +59,13 @@ test('Restore button on a version row brings back deleted files via the backend'
   await openEditor(page, docId);
   await openInfoTab(page);
 
+  await page.getByRole('button', { name: /^Compare$/ }).click();
+  const comparison = page.getByRole('dialog', { name: /compare with-extra/i });
+  await comparison.getByLabel('Project file').selectOption({ label: 'extra.tex (removed)' });
+  await expect(comparison.getByText('Absent in current project')).toBeVisible();
+  await expect(comparison.locator('.monaco-diff-editor')).toContainText('% extra');
+  await comparison.getByRole('button', { name: 'Close' }).click();
+
   // 5. Click the Restore button on the v1 row, then confirm.
   // The Restore button label is "Restore"; there is exactly one version listed.
   await page.getByRole('button', { name: /^Restore$/ }).click();

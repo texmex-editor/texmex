@@ -6,7 +6,6 @@ interface InfoTabProps {
   documentText: string;
   docId: string;
   hasApiDocumentId: boolean;
-  onApplyVersion?: (sourceText: string) => void;
   canRestoreVersion?: boolean;
 }
 
@@ -152,7 +151,6 @@ export const InfoTab: React.FC<InfoTabProps> = ({
   documentText,
   docId,
   hasApiDocumentId,
-  onApplyVersion,
   canRestoreVersion,
 }) => {
   const stats = React.useMemo(
@@ -201,8 +199,6 @@ export const InfoTab: React.FC<InfoTabProps> = ({
       <DocumentVersionsPanel
         docId={docId}
         hasApiDocumentId={hasApiDocumentId}
-        documentText={documentText}
-        onApplyVersion={onApplyVersion}
         canRestoreVersion={canRestoreVersion}
       />
     </div>

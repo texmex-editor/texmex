@@ -77,7 +77,7 @@ See [`DEPLOYMENT.md`](DEPLOYMENT.md) for the full deployment walkthrough (TLS, C
 - Multi-file projects with virtual folders, drag-and-drop, atomic folder rename and delete, file duplicate, leaf-only rename, server-side filename validation.
 - Server-rendered PDF preview with zoom, scroll persistence across recompiles, and downloadable export.
 - System and user templates (incl. community-shared public templates), save-as-template, instantiate, edit, delete.
-- Document versions with snapshot + restore (entrypoint pointer reconciled atomically).
+- Document versions capture the entire project tree, including file paths, text, binary assets, and the entrypoint. Compare files individually and restore the complete project from a version.
 - Anonymous access grants with auto-generated display names; invite links with optional max-uses.
 - Curated per-field validation messages (no `Validation failed` blanket toast).
 

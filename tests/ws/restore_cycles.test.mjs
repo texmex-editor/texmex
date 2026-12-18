@@ -56,7 +56,8 @@ test("repeated restores forward and back converge to each version's exact conten
     [vC, "vA|vB|vC"],
   ];
   for (const [version, expected] of plan) {
-    await restoreVersion(cookie, doc.id, version.id);
+    const restore = await restoreVersion(cookie, doc.id, version.id);
+    assert.ok(restore.ok, `restore of version ${version.label} failed: ${restore.status} ${await restore.text()}`);
     await sleep(700); // restore + last-disconnect persist of the transient room
     const got = await coldRead(doc.id, cookie, fileId);
     assert.equal(got, expected, `after restoring "${expected}" the cold client must read exactly that`);

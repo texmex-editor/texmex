@@ -608,35 +608,6 @@ export class EditorSession {
     }
   };
 
-  handleApplyVersion = (sourceText: string) => {
-    const { isMainTabActive, mainEditorSetupRef, setDocumentText, setCurrentSettings } =
-      this.context;
-    if (!isMainTabActive) {
-      this.context.notifications.error(
-        'Switch to the main document tab to apply versions.',
-      );
-      return;
-    }
-
-    const editor = mainEditorSetupRef.current?.editor;
-    if (!editor) {
-      return;
-    }
-
-    const replaced = this.context.editorAdapter.replaceAllContent(
-      editor,
-      'version.apply',
-      sourceText,
-    );
-    if (!replaced) {
-      return;
-    }
-    setDocumentText(sourceText);
-    const extractedSettings = extractDocumentSettings(sourceText);
-    setCurrentSettings(extractedSettings);
-    this.context.notifications.success('Version applied');
-  };
-
   handleInsertBasicTemplate = () => {
     const { isMainTabActive, mainEditorSetupRef, setDocumentText, setCurrentSettings, scheduleCompile } =
       this.context;

@@ -1,9 +1,6 @@
 namespace TexMex.Data.Schemas;
 
-/// Per-version snapshot of which files existed at a given version.
-/// Captures metadata (filename, content_type, is_collaborative) at version time so renames
-/// between versions are preserved and version restore can reconcile file existence.
-/// Binary content is NOT snapshotted here — static file changes are not versioned.
+/// Per-version snapshot of a file's path, metadata and static content.
 public class DocumentVersionFile
 {
     public Guid VersionId { get; set; }
@@ -11,6 +8,8 @@ public class DocumentVersionFile
     public required string Filename { get; set; }
     public required string ContentType { get; set; }
     public bool IsCollaborative { get; set; }
+    // Collaborative content lives in the Yjs snapshot. Older static snapshots only have metadata.
+    public byte[]? Data { get; set; }
 
     // Navigation
     public DocumentVersion Version { get; set; } = null!;

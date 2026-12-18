@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TexMex.Api.Models;
 using TexMex.Data.Schemas;
 using YDotNet.Document;
@@ -772,48 +773,62 @@ public class DocumentService(TexMexDbContext db)
 
     // ── Versions ────────────────────────────────────────────────────
 
-    // Snapshots the current Yjs state as a version (empty byte array if no state yet)
     public async Task<DocumentVersion> CreateVersionAsync(Guid documentId, Guid createdBy, string? label, string? message)
     {
-        // Flush in-memory Y.Doc to DB first so the version captures the current live state,
-        // not the last 30s-stale auto-saved state. Export + ClearDirty must be atomic under the
-        // doc lock — otherwise a concurrent edit between Export and ClearDirty would be marked
-        // clean and could go unpersisted (fatal during version restore which evicts the room).
-        //
-        // Take a lifetime token so the room can't be disposed under us during CaptureForVersionAsync
-        // (e.g., last WS client disconnecting). Release via ReleaseRoomAsync — if we were the last
-        // holder, IsDirty is already cleared by CaptureForVersionAsync, so no re-save.
-        if (WebSockets.YjsRelayMiddleware.Rooms.TryGetValue(documentId.ToString(), out var room)
-            && room.TryAcquireLifetime())
+        var room = WebSockets.YjsRelayMiddleware.TryGetLoadedRoom(documentId);
+        if (room is null || !room.TryAcquireLifetime())
+            return await CaptureSnapshotAsync();
+
+        try
         {
+            await room.SaveLock.WaitAsync();
             try
             {
-                var liveState = await room.CaptureForVersionAsync();
-                if (liveState is not null)
-                {
-                    await SaveStateAsync(documentId, liveState);
-                }
+                // A restore can evict this room while we wait for its lock. Capture from the
+                // current room on retry so the file tree and Yjs state come from the same revision.
+                if (ReferenceEquals(room, WebSockets.YjsRelayMiddleware.TryGetLoadedRoom(documentId)))
+                    return await CaptureSnapshotAsync(room);
             }
             finally
             {
-                await WebSockets.YjsRelayMiddleware.ReleaseRoomAsync(
-                    documentId, room,
-                    state => SaveStateAsync(documentId, state));
+                room.SaveLock.Release();
             }
         }
+        finally
+        {
+            await WebSockets.YjsRelayMiddleware.ReleaseRoomAsync(documentId, room,
+                state => SaveStateAsync(documentId, state));
+        }
 
-        var document = await db.Documents.FindAsync(documentId);
+        return await CreateVersionAsync(documentId, createdBy, label, message);
+
+        async Task<DocumentVersion> CaptureSnapshotAsync(WebSockets.RoomState? liveRoom = null)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+            if (liveRoom is { IsDirty: true })
+                await SaveStateAsync(documentId, await liveRoom.ExportStateAsync());
+
+            var version = await SaveVersionSnapshotAsync(documentId, createdBy, label, message);
+            await transaction.CommitAsync();
+            return version;
+        }
+    }
+
+    private async Task<DocumentVersion> SaveVersionSnapshotAsync(
+        Guid documentId, Guid createdBy, string? label, string? message, byte[]? currentState = null)
+    {
+        var document = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == documentId);
 
         // Pre-assign the version Id client-side so we can wire up DocumentVersionFile.VersionId
         // before any SaveChanges. The whole thing then commits in one atomic write.
         //
         // Why this matters: the previous shape was two separate SaveChanges (version row first,
         // then file rows), so a DB hiccup between them left a durable version row with zero
-        // version_files. ReconcileFilesAndOverwriteStateAsync would then read snapshot = [] on
+        // version_files. Restore would then read an empty snapshot on
         // restore and soft-delete every active file in the document — catastrophic.
         var activeFiles = await db.DocumentFiles
-            .IgnoreQueryFilters()
-            .Where(f => f.DocumentId == documentId && f.DeletedAt == null)
+            .AsNoTracking()
+            .Where(f => f.DocumentId == documentId)
             .ToListAsync();
 
         var version = new DocumentVersion
@@ -823,7 +838,7 @@ public class DocumentService(TexMexDbContext db)
             CreatedBy = createdBy,
             Label = label?.Trim(),
             Message = message?.Trim(),
-            YjsSnapshot = document?.YjsState ?? [],
+            YjsSnapshot = currentState ?? document?.YjsState ?? [],
             // Capture the entrypoint by stable file_id (not filename) so a later rename can't break
             // reading this version's source text or resetting Document.Entrypoint on restore.
             // document can race to null if the row is hard-deleted between the endpoint's auth
@@ -843,6 +858,7 @@ public class DocumentService(TexMexDbContext db)
                 Filename = f.Filename,
                 ContentType = f.ContentType,
                 IsCollaborative = f.IsCollaborative,
+                Data = f.Data,
             });
         }
         await db.SaveChangesAsync();
@@ -852,13 +868,16 @@ public class DocumentService(TexMexDbContext db)
         return version;
     }
 
-    // Returns the file metadata captured for a specific version. Used by version restore
-    // to reconcile DocumentFile rows.
-    public async Task<List<DocumentVersionFile>> GetVersionFilesAsync(Guid versionId)
+    public async Task<List<VersionFileResponse>> GetVersionFileIndexAsync(Guid versionId)
     {
-        return await db.DocumentVersionFiles
+        var files = await db.DocumentVersionFiles
             .Where(vf => vf.VersionId == versionId)
+            .OrderBy(vf => vf.Filename)
+            .Select(vf => new { vf.FileId, vf.Filename, vf.IsCollaborative, HasData = vf.Data != null })
             .ToListAsync();
+
+        return files.Select(f => new VersionFileResponse(f.FileId, f.Filename,
+            f.IsCollaborative || FileTypePolicy.RequiresUtf8(f.Filename), f.IsCollaborative || f.HasData)).ToList();
     }
 
     // Builds the forward-delta restore state ("D2"): starting from the document's CURRENT Yjs
@@ -869,9 +888,9 @@ public class DocumentService(TexMexDbContext db)
     // anything to un-merge. Pure: reads DB + currentState, mutates nothing. Throws
     // CorruptedYjsStateException if the snapshot can't be decoded so the caller aborts before any
     // DB/Y.Doc change.
-    public async Task<byte[]> BuildForwardDeltaForRestoreAsync(Guid documentId, DocumentVersion version, byte[] currentState)
+    private async Task<byte[]> BuildForwardDeltaForRestoreAsync(
+        Guid documentId, DocumentVersion version, byte[] currentState, List<DocumentVersionFile> versionFiles)
     {
-        var versionFiles = await GetVersionFilesAsync(version.Id);
         var snapshotCollabIds = versionFiles.Where(vf => vf.IsCollaborative).Select(vf => vf.FileId).ToList();
         var snapshotCollabSet = snapshotCollabIds.ToHashSet();
 
@@ -888,6 +907,24 @@ public class DocumentService(TexMexDbContext db)
         return ComputeForwardDeltaState(currentState, targets, clears);
     }
 
+    public async Task<byte[]> RestoreVersionAsync(Guid documentId, DocumentVersion version, Guid userId, byte[] currentState)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await RestoreVersionInTransactionAsync(documentId, version, userId, currentState);
+            }
+            catch (Exception ex) when (attempt < 3 && ex.GetBaseException() is PostgresException
+                { SqlState: PostgresErrorCodes.SerializationFailure })
+            {
+                // A save from a disconnecting client or an overlapping file write can commit
+                // before us. Retry the entire restore so it gets a fresh, matching undo snapshot.
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
     // Performs the DB-side of a version restore inside a single transaction:
     //   1. Two-phase rename: every touched file (in-snapshot OR currently-active) gets a temp name
     //      first, then settles to its target name. Handles A↔B filename swap cycles safely.
@@ -898,10 +935,22 @@ public class DocumentService(TexMexDbContext db)
     //      "revert" edit) instead of rewinding to the snapshot bytes is what keeps restore correct
     //      for offline/reconnecting clients. Committing it in the same transaction as the file-row
     //      reconciliation preserves atomicity (files + state move together or not at all).
-    // Caller is responsible for the save lock, auto-snapshot, and room eviction.
-    public async Task ReconcileFilesAndOverwriteStateAsync(Guid documentId, DocumentVersion version, byte[] newYjsState)
+    // Caller is responsible for the save lock and room eviction.
+    private async Task<byte[]> RestoreVersionInTransactionAsync(Guid documentId, DocumentVersion version, Guid userId, byte[] currentState)
     {
-        var snapshot = await GetVersionFilesAsync(version.Id);
+        // Read the undo snapshot and update the same file state in one transaction. A concurrent
+        // overwrite of an existing file causes a conflict instead of losing an unrecorded edit.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        var snapshot = await db.DocumentVersionFiles.AsNoTracking()
+            .Where(vf => vf.VersionId == version.Id)
+            .ToListAsync();
+        if (snapshot.Count == 0)
+            throw new InvalidOperationException("The version no longer has a project file snapshot.");
+
+        var newYjsState = await BuildForwardDeltaForRestoreAsync(documentId, version, currentState, snapshot);
+        await SaveVersionSnapshotAsync(documentId, userId,
+            "Before restore", $"Auto-saved before restoring to \"{version.Label ?? version.Id.ToString()[..8]}\"", currentState);
+
         var snapshotIds = snapshot.Select(s => s.FileId).ToHashSet();
 
         var currentActiveIds = await db.DocumentFiles
@@ -912,7 +961,6 @@ public class DocumentService(TexMexDbContext db)
 
         var allTouchedIds = snapshotIds.Union(currentActiveIds).Distinct().ToList();
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
             // Phase 1: rename every touched row to a temp name to avoid partial-unique-index collisions
@@ -937,9 +985,10 @@ public class DocumentService(TexMexDbContext db)
                     .ExecuteUpdateAsync(s => s.SetProperty(f => f.DeletedAt, (DateTime?)now));
             }
 
-            // Phase 2b: un-soft-delete + restore metadata for files in the snapshot.
+            // Phase 2b: restore files, with their saved bytes and size where available.
             foreach (var snap in snapshot)
             {
+                int? savedSize = snap.Data?.Length;
                 await db.DocumentFiles
                     .IgnoreQueryFilters()
                     .Where(f => f.Id == snap.FileId)
@@ -947,7 +996,9 @@ public class DocumentService(TexMexDbContext db)
                         .SetProperty(f => f.DeletedAt, (DateTime?)null)
                         .SetProperty(f => f.Filename, snap.Filename)
                         .SetProperty(f => f.ContentType, snap.ContentType)
-                        .SetProperty(f => f.IsCollaborative, snap.IsCollaborative));
+                        .SetProperty(f => f.IsCollaborative, snap.IsCollaborative)
+                        .SetProperty(f => f.Data, f => snap.Data ?? f.Data)
+                        .SetProperty(f => f.Size, f => savedSize ?? f.Size));
             }
 
             // Phase 3: write the forward-delta state (D2), NOT the raw snapshot — see method doc.
@@ -978,6 +1029,7 @@ public class DocumentService(TexMexDbContext db)
             }
 
             await transaction.CommitAsync();
+            return newYjsState;
         }
         catch
         {
@@ -1002,29 +1054,22 @@ public class DocumentService(TexMexDbContext db)
             .FirstOrDefaultAsync(v => v.Id == versionId);
     }
 
-    // Returns the entrypoint file's text content as captured in a specific version.
-    // Looks up the entrypoint file_id in the version's snapshot of file metadata, then
-    // extracts the corresponding Y.Text from the Y.Doc snapshot.
-    public async Task<string?> GetVersionTextAsync(DocumentVersion version, string entrypointFilename)
+    // Reads a collaborative file by its stable id from the version's Yjs snapshot.
+    public string? GetVersionFileText(DocumentVersion version, Guid fileId)
     {
         if (version.YjsSnapshot is null || version.YjsSnapshot.Length == 0)
             return null;
 
-        // Resolve the entrypoint by stable file_id captured at version time — this survives a rename
-        // of the entrypoint (the filename in version_files reflects the name at snapshot time, which
-        // may differ from the current Document.Entrypoint). Fall back to filename matching only for
-        // legacy versions that predate EntrypointFileId (null).
-        var versionFiles = await GetVersionFilesAsync(version.Id);
-        var entrypointFileId = version.EntrypointFileId
-            ?? versionFiles.FirstOrDefault(vf => vf.Filename == entrypointFilename && vf.IsCollaborative)?.FileId;
-        if (entrypointFileId is null) return null;
-
-        var text = DecodeYjsTextByKey(version.YjsSnapshot, entrypointFileId.Value.ToString());
+        var text = DecodeYjsTextByKey(version.YjsSnapshot, fileId.ToString());
         if (text is null)
             throw new CorruptedYjsStateException(version.DocumentId);
 
-        return string.IsNullOrEmpty(text) ? null : text;
+        return text;
     }
+
+    public Task<DocumentVersionFile?> GetVersionFileAsync(Guid versionId, Guid fileId) =>
+        db.DocumentVersionFiles.AsNoTracking()
+            .FirstOrDefaultAsync(f => f.VersionId == versionId && f.FileId == fileId);
 
     public async Task DeleteVersionAsync(DocumentVersion version)
     {

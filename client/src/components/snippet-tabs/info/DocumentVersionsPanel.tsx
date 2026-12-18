@@ -20,7 +20,6 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import {
   deleteApiDocumentsByDocumentIdVersionsByVersionIdMutation,
-  getApiDocumentsByDocumentIdVersionsByVersionIdOptions,
   getApiDocumentsByDocumentIdVersionsOptions,
   getApiDocumentsByDocumentIdVersionsQueryKey,
   postApiDocumentsByDocumentIdVersionsByVersionIdRestoreMutation,
@@ -34,8 +33,6 @@ import { toast } from 'sonner';
 type DocumentVersionsPanelProps = {
   docId: string;
   hasApiDocumentId: boolean;
-  documentText: string;
-  onApplyVersion?: (sourceText: string) => void;
   /**
    * When true, the panel shows a "Restore" button on each version that calls the
    * backend restore endpoint. The server then evicts all connected clients (close
@@ -61,8 +58,6 @@ function formatVersionDate(date?: string) {
 export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
   docId,
   hasApiDocumentId,
-  documentText,
-  onApplyVersion,
   canRestoreVersion = false,
 }) => {
   const queryClient = useQueryClient();
@@ -75,7 +70,6 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
     null,
   );
   const [selectedVersionLabel, setSelectedVersionLabel] = React.useState<string>('');
-  const [isDiffOpen, setIsDiffOpen] = React.useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
   const [pendingDeleteVersionId, setPendingDeleteVersionId] = React.useState<string | null>(null);
   const [pendingDeleteVersionLabel, setPendingDeleteVersionLabel] = React.useState('');
@@ -89,16 +83,6 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
     }),
     enabled: hasApiDocumentId,
     refetchInterval: hasApiDocumentId ? 15000 : false,
-  });
-
-  const versionDetailQuery = useQuery({
-    ...getApiDocumentsByDocumentIdVersionsByVersionIdOptions({
-      path: {
-        documentId: docId,
-        versionId: selectedVersionId ?? '',
-      },
-    }),
-    enabled: hasApiDocumentId && isDiffOpen && Boolean(selectedVersionId),
   });
 
   const createVersionMutation = useMutation({
@@ -231,25 +215,6 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
 
     setSelectedVersionId(versionId);
     setSelectedVersionLabel((versionLabel ?? '').trim() || 'Unnamed version');
-    setIsDiffOpen(true);
-  };
-
-  const handleDiffOpenChange = (open: boolean) => {
-    setIsDiffOpen(open);
-    if (!open) {
-      setSelectedVersionId(null);
-    }
-  };
-
-  const handleApplyVersion = () => {
-    const sourceText = versionDetailQuery.data?.sourceText;
-    if (!onApplyVersion || typeof sourceText !== 'string') {
-      return;
-    }
-
-    onApplyVersion(sourceText);
-    setIsDiffOpen(false);
-    setSelectedVersionId(null);
   };
 
   const handleRestoreVersionClick = (
@@ -322,7 +287,7 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
         <>
           <div className="mt-3 flex items-center justify-between gap-3">
             <p className="text-[11px] text-muted-foreground">
-              Save and manage snapshots of your document state.
+              Save and compare versions of all project files.
             </p>
             <Popover
               open={isCreatePopoverOpen}
@@ -456,17 +421,19 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
             </ul>
           )}
 
-          <VersionDiffDialog
-            open={isDiffOpen}
-            onOpenChange={handleDiffOpenChange}
-            title={`Compare: ${selectedVersionLabel}`}
-            description="Saved version on the left, current document on the right."
-            originalText={versionDetailQuery.data?.sourceText ?? ''}
-            modifiedText={documentText}
-            isLoading={versionDetailQuery.isPending}
-            errorMessage={versionDetailQuery.isError ? 'Could not load version content for comparison.' : null}
-            onApplyVersion={onApplyVersion ? handleApplyVersion : undefined}
-          />
+          {selectedVersionId && (
+            <VersionDiffDialog
+              key={selectedVersionId}
+              docId={docId}
+              versionId={selectedVersionId}
+              label={selectedVersionLabel}
+              onClose={() => setSelectedVersionId(null)}
+              onRestore={canRestoreVersion ? () => {
+                handleRestoreVersionClick(selectedVersionId, selectedVersionLabel);
+                setSelectedVersionId(null);
+              } : undefined}
+            />
+          )}
 
           <Dialog open={isDeleteDialogOpen} onOpenChange={handleDeleteDialogOpenChange}>
             <DialogContent className="sm:max-w-[425px]">
@@ -507,7 +474,7 @@ export const DocumentVersionsPanel: React.FC<DocumentVersionsPanelProps> = ({
               <DialogHeader>
                 <DialogTitle>Restore this version?</DialogTitle>
                 <DialogDescription>
-                  Replace the current document state with &quot;{pendingRestoreVersionLabel}&quot;.
+                  Restore all project files and their paths to &quot;{pendingRestoreVersionLabel}&quot;.
                   A &quot;Before restore&quot; snapshot is saved automatically so this can
                   be undone. Anyone currently editing this document will be disconnected
                   and reconnected to the restored state.

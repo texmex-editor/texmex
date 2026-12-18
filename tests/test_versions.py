@@ -2,7 +2,7 @@
 Includes two xfail tests documenting deferred bug #4 (entrypoint file_id not captured)."""
 import pytest
 
-from conftest import BASE_URL, upload_file
+from conftest import BASE_URL, PNG_HEADER, upload_file
 
 MINIMAL_TEX = b"\\documentclass{article}\\begin{document}Versioned content\\end{document}"
 
@@ -64,6 +64,55 @@ def test_restore_version(document):
     vid = session.post(f"{BASE_URL}/api/documents/{doc_id}/versions", json={"label": "v1"}).json()["id"]
     r = session.post(f"{BASE_URL}/api/documents/{doc_id}/versions/{vid}/restore")
     assert r.status_code == 200
+
+
+def test_version_restores_nested_text_and_replaced_static_contents(document):
+    session, doc_id = document
+    project = f"{BASE_URL}/api/documents/{doc_id}"
+    saved_files = {
+        "sections/chapter.tex": (b"Saved chapter", "text/plain"),
+        "data/values.csv": (b"label,value\nold,1\n", "text/csv"),
+        "images/logo.png": (PNG_HEADER, "image/png"),
+    }
+    file_ids = {}
+    for filename, (content, mime_type) in saved_files.items():
+        upload = upload_file(session, doc_id, filename, content, mime_type)
+        upload.raise_for_status()
+        file_ids[filename] = upload.json()["id"]
+
+    created = session.post(f"{project}/versions", json={"label": "Full project"})
+    created.raise_for_status()
+    version_url = f"{project}/versions/{created.json()['id']}"
+
+    replacement = PNG_HEADER + b"replacement bytes"
+    upload_file(session, doc_id, "images/logo.png", replacement, "image/png").raise_for_status()
+    upload_file(session, doc_id, "data/values.csv", b"label,value\nnew,2\n", "text/csv").raise_for_status()
+    chapter_id = file_ids["sections/chapter.tex"]
+    session.delete(f"{project}/files/{chapter_id}").raise_for_status()
+
+    detail = session.get(version_url)
+    detail.raise_for_status()
+    manifest = {file["filename"]: file for file in detail.json()["files"]}
+    assert set(manifest) == set(saved_files) | {"main.tex"}
+    for filename, (content, _) in saved_files.items():
+        assert manifest[filename]["hasContent"] is True
+        saved = session.get(f"{version_url}/files/{file_ids[filename]}")
+        saved.raise_for_status()
+        assert saved.content == content
+
+    session.post(f"{version_url}/restore").raise_for_status()
+    for filename, (content, _) in saved_files.items():
+        restored = session.get(f"{project}/files/{file_ids[filename]}")
+        restored.raise_for_status()
+        assert restored.content == content
+
+    files = session.get(f"{project}/files").json()
+    assert next(file["size"] for file in files if file["id"] == file_ids["images/logo.png"]) == len(PNG_HEADER)
+    undo = next(version for version in session.get(f"{project}/versions").json()
+                if version["label"] == "Before restore")
+    session.post(f"{project}/versions/{undo['id']}/restore").raise_for_status()
+    assert session.get(f"{project}/files/{file_ids['images/logo.png']}").content == replacement
+    assert session.get(f"{project}/files/{chapter_id}").status_code == 404
 
 
 # ── File-existence versioning (ported: version snapshots capture the file set, and
